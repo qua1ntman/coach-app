@@ -6,7 +6,7 @@
 
 import { escapeHtml } from './utils.js';
 
-const ITEM_HEIGHT = 44;
+const ITEM_HEIGHT = 38;
 const GROUP_COLORS = ['#f59e0b', '#a78bfa', '#fb7185', '#38bdf8', '#34d399'];
 
 export class ClientWheelPicker {

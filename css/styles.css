@@ -67,15 +67,19 @@
 
 html,
 body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
   padding: 0;
-  height: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 [hidden] {
@@ -100,13 +104,16 @@ button {
    ============================================================ */
 
 .app-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   max-width: 520px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
-  position: relative;
+  overflow: hidden;
 }
 
 /* ============================================================
@@ -114,13 +121,11 @@ button {
    ============================================================ */
 
 .top-bar {
-  padding-top: max(8px, var(--safe-top));
+  padding-top: calc(var(--safe-top) + 8px);
   padding-left: max(12px, var(--safe-left));
   padding-right: max(12px, var(--safe-right));
   padding-bottom: 6px;
-  background: rgba(9, 12, 16, 0.92);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   z-index: 20;
   flex-shrink: 0;
@@ -242,14 +247,14 @@ button {
 
 .wheel-section {
   flex-shrink: 0;
-  padding: 8px max(12px, var(--safe-left)) 6px max(12px, var(--safe-right));
+  padding: 6px max(12px, var(--safe-left)) 6px max(12px, var(--safe-right));
   background: linear-gradient(180deg, #0b1017 0%, var(--bg) 100%);
   border-bottom: 1px solid var(--border);
 }
 
 .wheel-container {
   position: relative;
-  height: 132px; /* 3 × 44px */
+  height: 114px; /* 3 × 38px */
   border-radius: 18px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -261,8 +266,8 @@ button {
   position: absolute;
   left: 6px;
   right: 6px;
-  top: 44px;
-  height: 44px;
+  top: 38px;
+  height: 38px;
   border-radius: 12px;
   background: linear-gradient(90deg, rgba(20, 184, 166, 0.14) 0%, rgba(20, 184, 166, 0.06) 100%);
   border: 1px solid rgba(20, 184, 166, 0.42);
@@ -278,7 +283,7 @@ button {
   scroll-snap-type: y mandatory;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
-  padding: 44px 0; /* 1 row top & bottom spacer */
+  padding: 38px 0; /* 1 row top & bottom spacer */
   scrollbar-width: none;
   z-index: 3;
 }
@@ -288,7 +293,7 @@ button {
 }
 
 .wheel-item {
-  height: 44px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -412,7 +417,7 @@ button {
   position: absolute;
   left: 0;
   right: 0;
-  height: 40px;
+  height: 34px;
   pointer-events: none;
   z-index: 4;
 }
@@ -428,7 +433,7 @@ button {
 }
 
 .wheel-empty {
-  height: 44px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -494,6 +499,7 @@ button {
 .workout-scroll {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   padding: 10px max(10px, var(--safe-left)) 22px max(10px, var(--safe-right));
   scrollbar-width: thin;
@@ -1121,9 +1127,7 @@ button {
 .bottom-dock {
   flex-shrink: 0;
   padding: 8px max(12px, var(--safe-left)) max(10px, var(--safe-bottom)) max(12px, var(--safe-right));
-  background: rgba(9, 12, 16, 0.94);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--bg);
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -1620,4 +1624,38 @@ button {
 .toast.is-err {
   border-color: rgba(244, 63, 94, 0.55);
   color: #fecdd3;
+}
+
+/* ============================================================
+   iOS Home Screen (Standalone PWA) Safe-Area Adjustments
+   ============================================================ */
+
+@media (display-mode: standalone) {
+  .top-bar {
+    padding-top: calc(var(--safe-top) + 22px);
+    padding-bottom: 8px;
+  }
+
+  .bottom-dock {
+    padding-top: 8px;
+    padding-bottom: max(14px, calc(var(--safe-bottom) - 6px));
+  }
+
+  .toast-stack {
+    top: calc(var(--safe-top) + 24px);
+  }
+}
+
+html.is-standalone .top-bar {
+  padding-top: calc(var(--safe-top) + 22px);
+  padding-bottom: 8px;
+}
+
+html.is-standalone .bottom-dock {
+  padding-top: 8px;
+  padding-bottom: max(14px, calc(var(--safe-bottom) - 6px));
+}
+
+html.is-standalone .toast-stack {
+  top: calc(var(--safe-top) + 24px);
 }

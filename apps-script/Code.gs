@@ -137,8 +137,10 @@ function onEdit(e) {
 }
 
 function isSplitSheet_(sh) {
-  const g2 = String(sh.getRange("G2").getValue() || "").trim().toLowerCase();
-  if (g2 === "даник") return true;
+  const g2 = String(sh.getRange("G2").getValue() || "").trim();
+  if (!g2) return false;
+  if (/^мц\b/i.test(g2)) return false;
+  if (g2.toLowerCase() === "даник") return true;
   const f2 = String(sh.getRange("F2").getValue() || "").trim().toLowerCase();
   const h2 = String(sh.getRange("H2").getValue() || "").trim().toLowerCase();
   return f2 === "повт" && h2 === "повт";

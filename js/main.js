@@ -228,6 +228,8 @@ async function loadDay(dateIso) {
   try {
     const payload = await api.getDayData(dateIso);
     state.setDayPayload(payload);
+    $('date-input').value = state.dateIso;
+    $('date-label').textContent = formatHeaderDateRu(state.dateIso);
 
     // Загрузить данные для ранее добавленных вручную клиентов (extraClients)
     for (const extraName of state.extraClients) {
@@ -706,6 +708,10 @@ function registerServiceWorker() {
 }
 
 async function boot() {
+  if (window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches) {
+    document.documentElement.classList.add('is-standalone');
+  }
+
   picker = new ClientWheelPicker({
     wheelEl: $('client-wheel'),
     pillsEl: $('concurrent-pills'),
