@@ -122,7 +122,13 @@ export class WorkoutView {
         ${headHtml}
         <div class="day-banner">
           <span>${escapeHtml(day.name)}</span>
-          <span class="day-banner-sub">${mcMode === 'new' ? 'Новый МЦ — старт с прошлых весов' : 'Текущий МЦ'}</span>
+          <span class="day-banner-sub">${
+            mcMode === 'new'
+              ? 'Новый МЦ — старт с прошлых весов'
+              : !client.isCurrentMcThisWeek && !day.hasCurrentData
+                ? `Дозапись в ${escapeHtml(client.currentMcLabel)} (без новых колонок)`
+                : 'Текущий МЦ'
+          }</span>
         </div>
 
         <div class="tbl-body">
@@ -305,12 +311,13 @@ export class WorkoutView {
   _bindCardEvents(client, dayIndex, mcMode, day) {
     const rowByNum = new Map(day.rows.map((r) => [r.rowNum, r]));
 
-    // Переключение дней
+    // Переключение дней (сразу обновляем нижнюю панель В текущий МЦ / + Новый МЦ)
     this.rootEl.querySelectorAll('.day-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.dayIdx);
         this.state.setSelectedDayIndex(client.sheetName, idx);
         this.render();
+        this.onDirtyChange();
       });
     });
 

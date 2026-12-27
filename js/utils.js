@@ -170,35 +170,61 @@ export function timeStrToMinutes(str) {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-export function computeDefaultMcMode(client, targetDateIso) {
+export function dayHasCurrentData(day) {
+  if (!day) return false;
+  if (typeof day.hasCurrentData === 'boolean') return day.hasCurrentData;
+  return (day.rows || []).some(
+    (r) => !r.isWarmup && !r.isArchive && (r.currentValues || []).some((v) => String(v || '').trim() !== '')
+  );
+}
+
+export function dayHasRecentHistory(day) {
+  if (!day) return false;
+  return (day.rows || []).some((r) => {
+    if (r.isWarmup || r.isArchive) return false;
+    return ['currentValues', 'prevValues', 'latestValues'].some((field) =>
+      (r[field] || []).some((v) => String(v || '').trim() !== '')
+    );
+  });
+}
+
+export function computeDefaultMcMode(client, targetDateIso, dayIndex = null) {
   if (!client) return 'current';
   const targetMonday = getMondayIso(targetDateIso);
   const mcMonday = client.mcDateIso ? getMondayIso(client.mcDateIso) : '';
   const isThisWeek = Boolean(mcMonday && mcMonday === targetMonday);
   const isEmpty = Boolean(client.isCurrentMcEmpty ?? isClientCurrentMcEmpty(client));
-  return isThisWeek || isEmpty ? 'current' : 'new';
+  if (isThisWeek || isEmpty) return 'current';
+
+  if (dayIndex !== null && client.days && client.days[dayIndex]) {
+    // Если выбранный день ещё не заполнен в прошлом МЦ — дозаписываем в него, не создавая новые колонки
+    return dayHasCurrentData(client.days[dayIndex]) ? 'new' : 'current';
+  }
+
+  // Fallback без указания дня: если остался незаполненный активный день — 'current', иначе 'new'
+  const hasUnfilledActiveDay = (client.days || []).some(
+    (d) => dayHasRecentHistory(d) && !dayHasCurrentData(d)
+  );
+  return hasUnfilledActiveDay ? 'current' : 'new';
 }
 
 export function isClientCurrentMcEmpty(client) {
   if (!client || !Array.isArray(client.days)) return true;
-  return client.days.every((day) => {
-    if (typeof day.hasCurrentData === 'boolean') return !day.hasCurrentData;
-    return (day.rows || []).every(
-      (r) => r.isWarmup || r.isArchive || !(r.currentValues || []).some((v) => String(v || '').trim() !== '')
-    );
-  });
+  return client.days.every((day) => !dayHasCurrentData(day));
 }
 
-export function computeAutoDayIndex(client, mcMode) {
+export function computeAutoDayIndex(client, mcModeOrNull = null) {
   if (!client || !Array.isArray(client.days) || !client.days.length) return 0;
-  if (mcMode === 'new') return 0;
-  const idx = client.days.findIndex((day) => {
-    if (typeof day.hasCurrentData === 'boolean') return !day.hasCurrentData;
-    return (day.rows || []).every(
-      (r) => r.isWarmup || r.isArchive || !(r.currentValues || []).some((v) => String(v || '').trim() !== '')
-    );
-  });
-  return idx >= 0 ? idx : 0;
+  if (mcModeOrNull === 'new') return 0;
+
+  // Приоритет: первый незаполненный активный день (где есть недавняя история весов)
+  const activeUnfilledIdx = client.days.findIndex(
+    (day) => !dayHasCurrentData(day) && dayHasRecentHistory(day)
+  );
+  if (activeUnfilledIdx >= 0) return activeUnfilledIdx;
+
+  if (isClientCurrentMcEmpty(client)) return 0;
+  return 0;
 }
 
 export function resolveInitialRowState(exercise, mcMode, cols = 2) {

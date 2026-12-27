@@ -361,7 +361,8 @@ async function sendCurrentClient() {
     state.clearDraft(client.sheetName, dayIndex, mcMode);
     if (res.client) {
       state.setClientData(res.client);
-      state.setMcMode(client.sheetName, 'current');
+      state.clearMcModeOverrides(client.sheetName);
+      state.setMcMode(client.sheetName, 'current', dayIndex);
     }
     state.markClientSent(client.sheetName, res.targetMcLabel || client.currentMcLabel);
     picker.refreshBadges();
@@ -399,7 +400,8 @@ async function sendAllDirty() {
         state.clearDraft(orig.sheetName, orig.dayIndex, orig.mcMode);
         if (r.client) {
           state.setClientData(r.client);
-          state.setMcMode(orig.sheetName, 'current');
+          state.clearMcModeOverrides(orig.sheetName);
+          state.setMcMode(orig.sheetName, 'current', orig.dayIndex);
         }
         state.markClientSent(orig.sheetName, r.targetMcLabel || orig.expectedMcLabel);
       } else {

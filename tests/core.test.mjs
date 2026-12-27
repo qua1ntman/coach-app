@@ -55,24 +55,93 @@ describe('Microcycle mode & auto day selection', () => {
     );
   });
 
-  it('selects first unfilled day in current MC, or day 0 when all filled or new MC', () => {
+  it('selects first active unfilled day, skips unused days when active days are complete, or day 0 for new MC', () => {
     const client = {
       days: [
-        { hasCurrentData: true, rows: [] },
-        { hasCurrentData: false, rows: [] },
-        { hasCurrentData: false, rows: [] }
+        { hasCurrentData: true, rows: [{ isWarmup: false, isArchive: false, currentValues: ['20', '9'], prevValues: ['20', '9'], latestValues: ['20', '9'] }] },
+        { hasCurrentData: false, rows: [{ isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['9', '9'], latestValues: ['9', '9'] }] },
+        { hasCurrentData: false, rows: [{ isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['', ''], latestValues: ['', ''] }] }
       ]
     };
-    assert.equal(computeAutoDayIndex(client, 'current'), 1);
+    assert.equal(computeAutoDayIndex(client), 1);
     assert.equal(computeAutoDayIndex(client, 'new'), 0);
 
     const fullClient = {
       days: [
-        { hasCurrentData: true, rows: [] },
-        { hasCurrentData: true, rows: [] }
+        { hasCurrentData: true, rows: [{ isWarmup: false, isArchive: false, currentValues: ['20', '9'], prevValues: ['20', '9'], latestValues: ['20', '9'] }] },
+        { hasCurrentData: true, rows: [{ isWarmup: false, isArchive: false, currentValues: ['9', '9'], prevValues: ['9', '9'], latestValues: ['9', '9'] }] },
+        { hasCurrentData: false, rows: [{ isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['', ''], latestValues: ['', ''] }] }
       ]
     };
-    assert.equal(computeAutoDayIndex(fullClient, 'current'), 0);
+    assert.equal(computeAutoDayIndex(fullClient), 0);
+  });
+
+  it('writes missed day from last week into existing MC columns without creating new columns (Артур scenario)', () => {
+    const artur = {
+      sheetName: 'Артур',
+      displayName: 'Артур',
+      cols: 2,
+      isSplit: false,
+      currentMcLabel: 'МЦ 26',
+      nextMcLabel: 'МЦ 27',
+      mcDateIso: '2026-12-27',
+      isCurrentMcEmpty: false,
+      days: [
+        {
+          index: 0,
+          name: 'День 1',
+          hasCurrentData: true,
+          rows: [{ rowNum: 6, name: 'Жим лёжа', isWarmup: false, isArchive: false, currentValues: ['20', '9'], prevValues: ['20', '9'], latestValues: ['20', '9'] }]
+        },
+        {
+          index: 1,
+          name: 'День 2',
+          hasCurrentData: false,
+          rows: [{ rowNum: 16, name: 'Жим гантель лёжа на плечи', isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['9', '9'], latestValues: ['9', '9'] }]
+        },
+        {
+          index: 2,
+          name: 'День 3',
+          hasCurrentData: false,
+          rows: [{ rowNum: 27, name: 'Бицепс с гантелями', isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['', ''], latestValues: ['', ''] }]
+        }
+      ]
+    };
+
+    // Понедельник следующей недели 2026-12-28
+    assert.equal(computeAutoDayIndex(artur), 1);
+    assert.equal(computeDefaultMcMode(artur, '2026-12-28', 1), 'current'); // День 2 -> дозапись в МЦ 26
+    assert.equal(computeDefaultMcMode(artur, '2026-12-28', 2), 'current'); // День 3 -> дозапись в МЦ 26
+    assert.equal(computeDefaultMcMode(artur, '2026-12-28', 0), 'new');     // День 1 уже заполнен -> новый МЦ 27
+
+    // Если День 2 тоже заполнили — автооткрывается День 1 и режим 'new'
+    const arturDone = JSON.parse(JSON.stringify(artur));
+    arturDone.days[1].hasCurrentData = true;
+    arturDone.days[1].rows[0].currentValues = ['9', '9'];
+    assert.equal(computeAutoDayIndex(arturDone), 0);
+    assert.equal(computeDefaultMcMode(arturDone, '2026-12-28', 0), 'new');
+
+    // Проверка AppState: переключение вкладок мгновенно меняет getMcMode
+    const mem = new Map();
+    const prevLS = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k)
+    };
+    try {
+      const state = new AppState();
+      state.dateIso = '2026-12-28';
+      state.clientsMap.set('Артур', artur);
+      assert.equal(state.getSelectedDayIndex('Артур'), 1);
+      assert.equal(state.getMcMode('Артур'), 'current');
+      state.setSelectedDayIndex('Артур', 0);
+      assert.equal(state.getMcMode('Артур'), 'new');
+      state.setSelectedDayIndex('Артур', 1);
+      assert.equal(state.getMcMode('Артур'), 'current');
+    } finally {
+      globalThis.localStorage = prevLS;
+    }
   });
 
   it('resolves initial row values for current and new MC', () => {

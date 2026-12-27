@@ -37,7 +37,7 @@ export class AppState {
 
     // UI per-client state (non-persisted selection cache)
     this.selectedDayByClient = new Map(); // sheetName -> dayIndex
-    this.mcModeOverrideByClient = new Map(); // sheetName -> 'current' | 'new'
+    this.mcModeOverrideByKey = new Map(); // `${sheetName}::${dayIndex}` -> 'current' | 'new'
     this.focusedCell = null; // { sheetName, rowNum, colIdx, isNew? }
     this.expandedNotes = new Set(); // `${sheetName}::${rowNum}`
     this.expandedArchiveDays = new Set(); // `${sheetName}::${dayIndex}`
@@ -63,7 +63,7 @@ export class AppState {
     this.exerciseCatalog = Array.isArray(payload.exerciseCatalog) ? payload.exerciseCatalog : [];
     this.clientsMap.clear();
     this.selectedDayByClient.clear();
-    this.mcModeOverrideByClient.clear();
+    this.mcModeOverrideByKey.clear();
     this.focusedCell = null;
 
     this.scheduled.forEach((sc) => {
@@ -149,17 +149,25 @@ export class AppState {
     return this.clientsMap.get(item.sheetName) || null;
   }
 
-  getMcMode(sheetName) {
-    if (this.mcModeOverrideByClient.has(sheetName)) {
-      return this.mcModeOverrideByClient.get(sheetName);
+  getMcMode(sheetName, dayIndex = this.getSelectedDayIndex(sheetName)) {
+    const key = `${sheetName}::${dayIndex}`;
+    if (this.mcModeOverrideByKey.has(key)) {
+      return this.mcModeOverrideByKey.get(key);
     }
     const cl = this.clientsMap.get(sheetName);
-    return computeDefaultMcMode(cl, this.dateIso);
+    return computeDefaultMcMode(cl, this.dateIso, dayIndex);
   }
 
-  setMcMode(sheetName, mode) {
-    this.mcModeOverrideByClient.set(sheetName, mode === 'new' ? 'new' : 'current');
-    // Если переключаемся на +Новый МЦ, не застреваем на старом дне, но если уже выбирали вручную — сохраняем
+  setMcMode(sheetName, mode, dayIndex = this.getSelectedDayIndex(sheetName)) {
+    const key = `${sheetName}::${dayIndex}`;
+    this.mcModeOverrideByKey.set(key, mode === 'new' ? 'new' : 'current');
+  }
+
+  clearMcModeOverrides(sheetName) {
+    const prefix = `${sheetName}::`;
+    for (const key of [...this.mcModeOverrideByKey.keys()]) {
+      if (key.startsWith(prefix)) this.mcModeOverrideByKey.delete(key);
+    }
   }
 
   getSelectedDayIndex(sheetName) {
@@ -168,8 +176,7 @@ export class AppState {
     if (this.selectedDayByClient.has(sheetName)) {
       return Math.max(0, Math.min(this.selectedDayByClient.get(sheetName), cl.days.length - 1));
     }
-    const mcMode = this.getMcMode(sheetName);
-    const autoIdx = computeAutoDayIndex(cl, mcMode);
+    const autoIdx = computeAutoDayIndex(cl);
     this.selectedDayByClient.set(sheetName, autoIdx);
     return autoIdx;
   }
