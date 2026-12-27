@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, it } from 'node:test';
+import vm from 'node:vm';
 
 import {
   classifyBlockColor,
@@ -18,6 +20,7 @@ import {
   stepWeightValue
 } from '../js/utils.js';
 import { createMockStore } from '../js/mock-data.js';
+import { AppState } from '../js/state.js';
 
 describe('Date helpers & Monday calculation', () => {
   it('computes Monday accurately including Sunday and year boundary', () => {
@@ -236,5 +239,92 @@ describe('Mock API round-trip', () => {
     assert.equal(batch.ok, true);
     assert.equal(batch.results.length, 2);
     assert.ok(batch.results.every((r) => r.ok));
+  });
+});
+
+describe('Regression: Apps Script isSplitSheet_ (Cyrillic safe)', () => {
+  function loadIsSplitSheet() {
+    const code = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+    const ctx = vm.createContext({ Set, RegExp, Math, Date, Number, String, Boolean, Array, Object });
+    vm.runInContext(code, ctx);
+    return ctx.isSplitSheet_;
+  }
+
+  function mockSheet(name, cells) {
+    return {
+      getName: () => name,
+      getRange: (a1) => ({ getValue: () => cells[a1] ?? '' })
+    };
+  }
+
+  it('never misclassifies normal 2-column sheets as 4-column splits', () => {
+    const isSplit = loadIsSplitSheet();
+    assert.equal(isSplit(mockSheet('Артур', { E2: 'МЦ 26', F2: 'Повт', G2: 'МЦ 25', H2: 'Повт' })), false);
+    assert.equal(isSplit(mockSheet('Мария', { E2: 'МЦ 12', F2: 'Повт', G2: 'МЦ 11', H2: 'Повт' })), false);
+    assert.equal(isSplit(mockSheet('Сплит 22', { E2: 'МЦ 21', F2: 'Повт', G2: 'МЦ 20', H2: 'Повт' })), false);
+    assert.equal(isSplit(mockSheet('Оксана', { E2: 'МЦ 10', F2: 'Повт', G2: 'МЦ25', H2: 'Повт' })), false);
+    assert.equal(isSplit(mockSheet('Новый', { E2: 'МЦ 1', F2: 'Повт', G2: '', H2: '' })), false);
+  });
+
+  it('still detects current and future paired 4-column splits accurately', () => {
+    const isSplit = loadIsSplitSheet();
+    assert.equal(isSplit(mockSheet('Сплит 4 (Паша + Даник)', { E2: 'МЦ 7 (П)', F2: 'Повт', G2: 'Даник', H2: 'Повт' })), true);
+    assert.equal(isSplit(mockSheet('Сплит 5 (Иван + Петя)', { E2: 'МЦ 1 (И)', F2: 'Повт', G2: 'Петя', H2: 'Повт' })), true);
+  });
+});
+
+describe('Regression: unfilled day in current MC submits all prefilled rows', () => {
+  it('includes non-skipped prefilled rows and keeps skipped rows marked skipped', () => {
+    const mem = new Map();
+    const prevLS = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k)
+    };
+    try {
+      const state = new AppState();
+      state.dateIso = '2026-12-27';
+      state.clientsMap.set('Артур', {
+        sheetName: 'Артур',
+        displayName: 'Артур',
+        cols: 2,
+        isSplit: false,
+        currentMcLabel: 'МЦ 26',
+        nextMcLabel: 'МЦ 27',
+        mcDateIso: '2026-12-21',
+        days: [
+          {
+            index: 1,
+            name: 'День 2',
+            hasCurrentData: false,
+            rows: [
+              { rowNum: 14, name: 'Разогрев 3-4 мин', isWarmup: true, isArchive: false, currentValues: ['', ''], prevValues: ['', ''], latestValues: ['', ''] },
+              { rowNum: 16, name: 'Жим гантель лёжа на плечи', isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['9', '9'], latestValues: ['9', '9'] },
+              { rowNum: 17, name: 'Вертикальная тяга', isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['3', '10'], latestValues: ['3', '10'] },
+              { rowNum: 18, name: 'Румынская тяга', isWarmup: false, isArchive: false, currentValues: ['', ''], prevValues: ['80', '10'], latestValues: ['80', '10'] }
+            ]
+          }
+        ]
+      });
+
+      assert.equal(state.hasPrefilledDayValues('Артур', 0, 'current'), true);
+
+      // 0 изменений -> все 3 предзаполненных упражнения уходят в таблицу
+      const p0 = state.buildSavePayload('Артур', 0, 'current');
+      assert.equal(p0.rows.length, 3);
+      assert.deepEqual(p0.rows.map((r) => r.rowNum), [16, 17, 18]);
+
+      // Изменяем 1 строку и пропускаем 1 строку
+      state.updateRowValue('Артур', 0, 'current', 16, 0, '10', ['9', '9']);
+      state.toggleSkipRow('Артур', 0, 'current', 17, ['3', '10']);
+      const p1 = state.buildSavePayload('Артур', 0, 'current');
+      assert.equal(p1.rows.length, 3);
+      assert.deepEqual(p1.rows.find((r) => r.rowNum === 16).values, ['10', '9']);
+      assert.equal(p1.rows.find((r) => r.rowNum === 17).skipped, true);
+      assert.deepEqual(p1.rows.find((r) => r.rowNum === 18).values, ['80', '10']);
+    } finally {
+      globalThis.localStorage = prevLS;
+    }
   });
 });

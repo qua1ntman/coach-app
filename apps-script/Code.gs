@@ -139,11 +139,13 @@ function onEdit(e) {
 function isSplitSheet_(sh) {
   const g2 = String(sh.getRange("G2").getValue() || "").trim();
   if (!g2) return false;
-  if (/^мц\b/i.test(g2)) return false;
+  if (/^(?:мц|mc)(?:\s|\d|$)/i.test(g2)) return false;
   if (g2.toLowerCase() === "даник") return true;
+  const e2 = String(sh.getRange("E2").getValue() || "").trim();
   const f2 = String(sh.getRange("F2").getValue() || "").trim().toLowerCase();
   const h2 = String(sh.getRange("H2").getValue() || "").trim().toLowerCase();
-  return f2 === "повт" && h2 === "повт";
+  const looksPaired = /\([^)]+\)/.test(e2) || sh.getName().indexOf("+") !== -1;
+  return looksPaired && f2 === "повт" && h2 === "повт";
 }
 
 function addNewMicrocycle_(sh, targetDateOpt) {

@@ -379,6 +379,20 @@ export class AppState {
     });
   }
 
+  hasPrefilledDayValues(sheetName, dayIndex = this.getSelectedDayIndex(sheetName), mcMode = this.getMcMode(sheetName)) {
+    const cl = this.clientsMap.get(sheetName);
+    if (!cl) return false;
+    const day = cl.days[dayIndex] || cl.days[0];
+    if (!day) return false;
+    const isNewDayEntry = mcMode === 'new' || !day.hasCurrentData;
+    if (!isNewDayEntry) return false;
+    return day.rows.some((ex) => {
+      if (ex.isWarmup || ex.isArchive) return false;
+      const eff = this.getEffectiveRow(cl, dayIndex, mcMode, ex);
+      return !eff.skipped && eff.values.some((v) => String(v || '').trim() !== '');
+    });
+  }
+
   buildSavePayload(sheetName, dayIndex = this.getSelectedDayIndex(sheetName), mcMode = this.getMcMode(sheetName)) {
     const cl = this.clientsMap.get(sheetName);
     if (!cl) return null;
@@ -386,6 +400,7 @@ export class AppState {
     if (!day) return null;
 
     const draft = this.getDraft(sheetName, dayIndex, mcMode);
+    const isNewDayEntry = mcMode === 'new' || !day.hasCurrentData;
     const rows = [];
 
     day.rows.forEach((ex) => {
@@ -393,7 +408,7 @@ export class AppState {
       const eff = this.getEffectiveRow(cl, dayIndex, mcMode, ex);
       const shouldInclude =
         eff.dirty ||
-        (mcMode === 'new' && eff.values.some((v) => String(v || '').trim() !== ''));
+        (isNewDayEntry && !eff.skipped && eff.values.some((v) => String(v || '').trim() !== ''));
       if (!shouldInclude) return;
       rows.push({
         rowNum: ex.rowNum,

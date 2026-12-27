@@ -315,14 +315,15 @@ function syncDock() {
   btnCurrent.setAttribute('aria-checked', mcMode === 'current' ? 'true' : 'false');
   btnNew.setAttribute('aria-checked', mcMode === 'new' ? 'true' : 'false');
 
-  btnSend.disabled = isSaving || (!isDirty && mcMode !== 'new');
+  const hasPrefilled = state.hasPrefilledDayValues(client.sheetName, dayIndex, mcMode);
+  btnSend.disabled = isSaving || (!isDirty && mcMode !== 'new' && !hasPrefilled);
   const labelEl = btnSend.querySelector('.send-label');
   if (isSaving) {
     labelEl.textContent = 'Отправляю…';
   } else if (mcMode === 'new') {
     labelEl.textContent = `Отправить (${client.nextMcLabel})`;
-  } else if (isDirty) {
-    labelEl.textContent = 'Отправить в таблицу';
+  } else if (isDirty || hasPrefilled) {
+    labelEl.textContent = `Отправить (${client.currentMcLabel})`;
   } else if (sentInfo) {
     labelEl.textContent = `Обновить (${sentInfo.mcLabel})`;
     btnSend.disabled = false;
