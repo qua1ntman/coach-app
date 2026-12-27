@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Тренировки">
+  <meta name="theme-color" content="#090C10">
+  <title>Тренировки — Панель тренера</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <!-- Экран входа / настройки / Face ID -->
+  <div id="gate-overlay" class="gate-overlay" hidden>
+    <div class="gate-card">
+      <div class="gate-logo">
+        <img src="./icons/icon.svg" alt="Тренировки" width="68" height="68">
+      </div>
+      <h1 class="gate-title">Тренировки</h1>
+      <p id="gate-subtitle" class="gate-subtitle">Личная панель тренера</p>
+
+      <!-- Режим блокировки (Face ID / ключ) -->
+      <div id="gate-unlock" class="gate-section" hidden>
+        <button id="btn-faceid-unlock" class="btn btn-primary btn-lg btn-block" type="button">
+          <span class="btn-ico" aria-hidden="true">◉</span>
+          <span>Войти по Face ID</span>
+        </button>
+        <div class="gate-divider"><span>или секретным ключом</span></div>
+        <div class="field-group">
+          <input id="unlock-token-input" type="password" inputmode="text" autocomplete="current-password" placeholder="Секретный ключ" class="text-input">
+          <button id="btn-token-unlock" class="btn btn-secondary btn-block" type="button">Разблокировать</button>
+        </div>
+        <p id="unlock-error" class="gate-error" hidden></p>
+      </div>
+
+      <!-- Режим первичной настройки -->
+      <div id="gate-setup" class="gate-section" hidden>
+        <div class="field-group">
+          <label class="field-label" for="setup-url">URL Google Apps Script Web App</label>
+          <input id="setup-url" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/.../exec" class="text-input">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setup-token">Секретный ключ (API_TOKEN)</label>
+          <input id="setup-token" type="password" inputmode="text" placeholder="Ключ из меню CoachApp в таблице" class="text-input">
+        </div>
+        <p id="setup-error" class="gate-error" hidden></p>
+        <button id="btn-setup-connect" class="btn btn-primary btn-lg btn-block" type="button">Подключить таблицу</button>
+        <button id="btn-setup-demo" class="btn btn-ghost btn-block" type="button">Открыть Демо-режим</button>
+        <p class="gate-hint">Инструкция по подключению — в файле <code>SETUP.md</code>. Демо-режим работает сразу с примерами ваших листов.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Основной интерфейс приложения -->
+  <div id="app" class="app-shell" hidden>
+    <!-- Верхняя панель (с учётом Dynamic Island) -->
+    <header class="top-bar">
+      <div class="top-row">
+        <div class="date-switcher">
+          <button id="btn-date-prev" class="icon-btn" type="button" aria-label="Предыдущий день">‹</button>
+          <label class="date-pill" for="date-input">
+            <span id="date-label">Сегодня · 27 дек</span>
+            <input id="date-input" type="date" aria-label="Выбрать дату">
+          </label>
+          <button id="btn-date-next" class="icon-btn" type="button" aria-label="Следующий день">›</button>
+        </div>
+
+        <div class="top-actions">
+          <button id="btn-add-client" class="icon-btn icon-btn-accent" type="button" aria-label="Открыть любого клиента" title="Открыть любого клиента">＋</button>
+          <button id="btn-refresh" class="icon-btn" type="button" aria-label="Обновить из календаря" title="Обновить">↻</button>
+          <button id="btn-settings" class="icon-btn" type="button" aria-label="Настройки" title="Настройки">⚙</button>
+        </div>
+      </div>
+
+      <!-- Баннер оффлайн / демо -->
+      <div id="status-banner" class="status-banner" hidden>
+        <span id="status-banner-text"></span>
+        <button id="btn-banner-action" class="banner-action" type="button" hidden></button>
+      </div>
+    </header>
+
+    <!-- Барабан-крутилка клиентов (как в казино) -->
+    <section class="wheel-section" aria-label="Выбор клиента">
+      <div class="wheel-container">
+        <div class="wheel-center-lens" aria-hidden="true"></div>
+        <div id="client-wheel" class="client-wheel" role="listbox" aria-label="Список клиентов"></div>
+        <div class="wheel-fade wheel-fade-top" aria-hidden="true"></div>
+        <div class="wheel-fade wheel-fade-bottom" aria-hidden="true"></div>
+      </div>
+
+      <!-- Быстрые «пилюли» для клиентов в один час -->
+      <div id="concurrent-pills" class="concurrent-pills" hidden></div>
+    </section>
+
+    <!-- Основная прокручиваемая область тренировки -->
+    <main id="workout-scroll" class="workout-scroll">
+      <div id="workout-root" class="workout-root">
+        <div class="empty-state">
+          <div class="empty-ico">📅</div>
+          <p class="empty-title">Загружаю расписание…</p>
+        </div>
+      </div>
+    </main>
+
+    <!-- Нижняя закреплённая панель отправки -->
+    <footer class="bottom-dock">
+      <div class="mc-segment" role="radiogroup" aria-label="Куда записать тренировку">
+        <button id="btn-mc-current" class="mc-seg-btn active" type="button" role="radio" aria-checked="true">
+          В текущий МЦ
+        </button>
+        <button id="btn-mc-new" class="mc-seg-btn" type="button" role="radio" aria-checked="false">
+          + Новый МЦ
+        </button>
+      </div>
+
+      <div class="dock-actions">
+        <button id="btn-send-current" class="btn btn-primary btn-send" type="button" disabled>
+          <span class="send-label">Отправить в таблицу</span>
+        </button>
+        <button id="btn-send-batch" class="btn btn-batch" type="button" hidden>
+          Всех <span id="batch-count" class="batch-badge">0</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Нижний лист: Открыть любого клиента -->
+  <div id="modal-clients" class="sheet-backdrop" hidden>
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-clients-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2 id="modal-clients-title">Открыть любого клиента</h2>
+        <button class="sheet-close" type="button" data-close="modal-clients" aria-label="Закрыть">✕</button>
+      </div>
+      <input id="client-search-input" type="search" placeholder="Поиск по имени листа…" class="text-input sheet-search" autocomplete="off">
+      <div id="all-clients-list" class="sheet-list"></div>
+    </div>
+  </div>
+
+  <!-- Нижний лист: Добавить новое упражнение -->
+  <div id="modal-exercise" class="sheet-backdrop" hidden>
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-exercise-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2 id="modal-exercise-title">Новое упражнение</h2>
+        <button class="sheet-close" type="button" data-close="modal-exercise" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="new-ex-name">Название (поиск по _Справочник)</label>
+        <input id="new-ex-name" type="text" list="exercise-catalog-list" placeholder="Например, Жим гантель" class="text-input" autocomplete="off">
+        <datalist id="exercise-catalog-list"></datalist>
+      </div>
+      <div id="new-ex-suggestions" class="chip-row"></div>
+      <div id="new-ex-values-grid" class="new-ex-values-grid"></div>
+      <div class="field-group">
+        <label class="field-label" for="new-ex-note">Заметка (необязательно)</label>
+        <input id="new-ex-note" type="text" placeholder="Например, 3×12, акцент на паузу" class="text-input">
+      </div>
+      <div class="field-group">
+        <span class="field-label">Цвет блока</span>
+        <div id="new-ex-color-row" class="color-picker-row">
+          <button type="button" class="color-dot dot-mint active" data-color="mint" aria-label="Мятный"></button>
+          <button type="button" class="color-dot dot-peach" data-color="peach" aria-label="Персиковый"></button>
+          <button type="button" class="color-dot dot-blue" data-color="blue" aria-label="Голубой"></button>
+          <button type="button" class="color-dot dot-lavender" data-color="lavender" aria-label="Лавандовый"></button>
+          <button type="button" class="color-dot dot-pink" data-color="pink" aria-label="Розовый"></button>
+        </div>
+      </div>
+      <button id="btn-confirm-add-ex" class="btn btn-primary btn-lg btn-block" type="button">Добавить в день</button>
+    </div>
+  </div>
+
+  <!-- Нижний лист: Настройки -->
+  <div id="modal-settings" class="sheet-backdrop" hidden>
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2 id="modal-settings-title">Настройки</h2>
+        <button class="sheet-close" type="button" data-close="modal-settings" aria-label="Закрыть">✕</button>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Face ID блокировка</div>
+            <div id="faceid-status-text" class="settings-desc">Проверяю доступность…</div>
+          </div>
+          <button id="btn-toggle-faceid" class="btn btn-secondary btn-sm" type="button">Включить</button>
+        </div>
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Режим работы</div>
+            <div id="mode-status-text" class="settings-desc">—</div>
+          </div>
+          <button id="btn-toggle-demo" class="btn btn-secondary btn-sm" type="button">Переключить</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="settings-url">URL Google Apps Script Web App</label>
+        <input id="settings-url" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/.../exec" class="text-input">
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="settings-token">Секретный ключ (API_TOKEN)</label>
+        <input id="settings-token" type="password" inputmode="text" placeholder="Оставьте пустым, чтобы не менять" class="text-input">
+      </div>
+      <p id="settings-error" class="gate-error" hidden></p>
+
+      <div class="settings-actions">
+        <button id="btn-settings-save" class="btn btn-primary btn-block" type="button">Сохранить и проверить</button>
+        <button id="btn-lock-now" class="btn btn-ghost btn-block" type="button">Заблокировать сейчас</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Всплывающие уведомления -->
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

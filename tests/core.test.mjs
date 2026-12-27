@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  classifyBlockColor,
+  clusterConcurrentSlots,
+  computeAutoDayIndex,
+  computeDefaultMcMode,
+  formatHeaderDateRu,
+  formatShortDateRu,
+  getMondayIso,
+  isMeasurementRow,
+  isWarmupRow,
+  parseNextMcLabel,
+  resolveInitialRowState,
+  shiftIsoDate,
+  stepRepsValue,
+  stepWeightValue
+} from '../js/utils.js';
+import { createMockStore } from '../js/mock-data.js';
+
+describe('Date helpers & Monday calculation', () => {
+  it('computes Monday accurately including Sunday and year boundary', () => {
+    assert.equal(getMondayIso('2026-12-27'), '2026-12-21'); // воскресенье
+    assert.equal(getMondayIso('2026-12-28'), '2026-12-28'); // понедельник
+    assert.equal(getMondayIso('2027-01-01'), '2026-12-28'); // стык года
+  });
+
+  it('shifts dates and formats Russian labels', () => {
+    assert.equal(shiftIsoDate('2026-12-27', 1), '2026-12-28');
+    assert.equal(shiftIsoDate('2026-12-27', -1), '2026-12-26');
+    assert.equal(formatShortDateRu('2026-12-27'), '27.12.26');
+    assert.match(formatHeaderDateRu('2026-12-27', '2026-12-27'), /^Сегодня/);
+    assert.match(formatHeaderDateRu('2026-12-26', '2026-12-27'), /^Вчера/);
+    assert.match(formatHeaderDateRu('2026-12-28', '2026-12-27'), /^Завтра/);
+  });
+});
+
+describe('Microcycle mode & auto day selection', () => {
+  it('uses current when MC belongs to target week or leftmost MC is empty', () => {
+    assert.equal(
+      computeDefaultMcMode({ mcDateIso: '2026-12-21', isCurrentMcEmpty: false }, '2026-12-27'),
+      'current'
+    );
+    assert.equal(
+      computeDefaultMcMode({ mcDateIso: '', isCurrentMcEmpty: true }, '2026-12-27'),
+      'current'
+    );
+    assert.equal(
+      computeDefaultMcMode({ mcDateIso: '2026-12-14', isCurrentMcEmpty: false }, '2026-12-27'),
+      'new'
+    );
+  });
+
+  it('selects first unfilled day in current MC, or day 0 when all filled or new MC', () => {
+    const client = {
+      days: [
+        { hasCurrentData: true, rows: [] },
+        { hasCurrentData: false, rows: [] },
+        { hasCurrentData: false, rows: [] }
+      ]
+    };
+    assert.equal(computeAutoDayIndex(client, 'current'), 1);
+    assert.equal(computeAutoDayIndex(client, 'new'), 0);
+
+    const fullClient = {
+      days: [
+        { hasCurrentData: true, rows: [] },
+        { hasCurrentData: true, rows: [] }
+      ]
+    };
+    assert.equal(computeAutoDayIndex(fullClient, 'current'), 0);
+  });
+
+  it('resolves initial row values for current and new MC', () => {
+    const ex = {
+      currentValues: ['', ''],
+      prevValues: ['20', '9'],
+      latestValues: ['20', '9']
+    };
+    assert.deepEqual(resolveInitialRowState(ex, 'current', 2), {
+      values: ['20', '9'],
+      source: 'prefilled',
+      prevRef: ['20', '9']
+    });
+
+    const exSaved = {
+      currentValues: ['22,5', '8'],
+      prevValues: ['20', '9'],
+      latestValues: ['22,5', '8']
+    };
+    assert.deepEqual(resolveInitialRowState(exSaved, 'current', 2), {
+      values: ['22,5', '8'],
+      source: 'saved',
+      prevRef: ['20', '9']
+    });
+    assert.deepEqual(resolveInitialRowState(exSaved, 'new', 2), {
+      values: ['22,5', '8'],
+      source: 'prefilled',
+      prevRef: ['22,5', '8']
+    });
+  });
+
+  it('computes next MC label for regular and split sheets', () => {
+    assert.equal(parseNextMcLabel('МЦ 26', false), 'МЦ 27');
+    assert.equal(parseNextMcLabel('МЦ 7 (П)', true), 'МЦ 8 (П)');
+  });
+});
+
+describe('Concurrent hour clustering', () => {
+  it('groups overlapping and same-hour slots and assigns distinct color index', () => {
+    const clustered = clusterConcurrentSlots([
+      { eventId: '1', startTime: '10:00', endTime: '11:00', matchedSheets: ['Артур'] },
+      { eventId: '2', startTime: '14:00', endTime: '15:00', matchedSheets: ['Кристина'] },
+      { eventId: '3', startTime: '14:30', endTime: '15:30', matchedSheets: ['Каролина'] },
+      { eventId: '4', startTime: '19:00', endTime: '20:00', matchedSheets: ['Максим 2'] },
+      { eventId: '5', startTime: '19:00', endTime: '20:00', matchedSheets: ['Евгений'] }
+    ]);
+
+    assert.equal(clustered[0].groupSize, 1);
+    assert.equal(clustered[0].groupColorIndex, -1);
+
+    assert.equal(clustered[1].groupSize, 2);
+    assert.equal(clustered[2].groupSize, 2);
+    assert.equal(clustered[1].groupId, clustered[2].groupId);
+    assert.equal(clustered[1].groupColorIndex, 0);
+
+    assert.equal(clustered[3].groupSize, 2);
+    assert.equal(clustered[4].groupSize, 2);
+    assert.equal(clustered[3].groupColorIndex, 1);
+  });
+});
+
+describe('Color classification & row filters', () => {
+  it('classifies pastel sheet colors accurately', () => {
+    assert.equal(classifyBlockColor('#e2efda'), 'mint');
+    assert.equal(classifyBlockColor('#fce4d6'), 'peach');
+    assert.equal(classifyBlockColor('#ddebf7'), 'blue');
+    assert.equal(classifyBlockColor('#e9d5ff'), 'lavender');
+    assert.equal(classifyBlockColor('#fce7f3'), 'pink');
+    assert.equal(classifyBlockColor('#ffffff'), 'neutral');
+    assert.equal(classifyBlockColor('#f8fafc'), 'neutral');
+  });
+
+  it('filters measurement rows and identifies warmups', () => {
+    assert.equal(isMeasurementRow('Рост'), true);
+    assert.equal(isMeasurementRow('Возраст'), true);
+    assert.equal(isMeasurementRow('Обхват талии'), true);
+    assert.equal(isMeasurementRow('Обхват бёдер'), true);
+    assert.equal(isMeasurementRow('Правая рука'), true);
+    assert.equal(isMeasurementRow('Бедро'), true);
+    assert.equal(isMeasurementRow('Жим лёжа'), false);
+    assert.equal(isMeasurementRow('Болгарские выпады'), false);
+
+    assert.equal(isWarmupRow('Разогрев 3-4 мин'), true);
+    assert.equal(isWarmupRow('Суставная разминка'), true);
+    assert.equal(isWarmupRow('Кардио 15 мин'), true);
+    assert.equal(isWarmupRow('Жим стоя'), false);
+  });
+});
+
+describe('Safe numeric stepping', () => {
+  it('steps comma decimals and clamps at zero', () => {
+    assert.equal(stepWeightValue('17,5', 2.5), '20');
+    assert.equal(stepWeightValue('15', 2.5), '17,5');
+    assert.equal(stepWeightValue('1', -2.5), '0');
+    assert.equal(stepRepsValue('10', 1), '11');
+    assert.equal(stepRepsValue('0', -2), '0');
+  });
+
+  it('preserves complex text annotations and rubber band codes', () => {
+    assert.equal(stepWeightValue('з+ж', 2.5), 'з+ж');
+    assert.equal(stepRepsValue('7 5пл х 10', 1), '7 5пл х 10');
+    assert.equal(stepRepsValue('12 (запас?)', -1), '12 (запас?)');
+  });
+});
+
+describe('Mock API round-trip', () => {
+  it('loads day data, creates new MC once (anti-duplicate), adds exercise, and saves batch', async () => {
+    const store = createMockStore('2026-12-27');
+    const day = await store.getDayData('2026-12-27');
+    assert.ok(day.ok);
+    assert.equal(day.scheduled.length, 6);
+
+    const artur = day.scheduled.find((s) => s.sheetName === 'Артур').client;
+    assert.equal(artur.currentMcLabel, 'МЦ 26');
+
+    // Создать новый МЦ 27
+    const r1 = await store.saveWorkout({
+      sheetName: 'Артур',
+      date: '2026-12-27',
+      dayIndex: 0,
+      mcMode: 'new',
+      expectedMcLabel: 'МЦ 26',
+      rows: [{ rowNum: 6, values: ['22,5', '8'], skipped: false, note: 'чисто', noteChanged: true }],
+      newExercises: [{ name: 'Молитва', values: ['12', '15'], note: 'тест', blockColor: 'blue' }]
+    });
+    assert.equal(r1.createdNewMc, true);
+    assert.equal(r1.targetMcLabel, 'МЦ 27');
+    assert.ok(r1.client.days[0].rows.some((r) => r.name === 'Молитва'));
+
+    // Повторная отправка с тем же expectedMcLabel НЕ создаёт МЦ 28
+    const r2 = await store.saveWorkout({
+      sheetName: 'Артур',
+      date: '2026-12-27',
+      dayIndex: 0,
+      mcMode: 'new',
+      expectedMcLabel: 'МЦ 26',
+      rows: [{ rowNum: 6, values: ['25', '6'], skipped: false, note: '', noteChanged: false }],
+      newExercises: []
+    });
+    assert.equal(r2.createdNewMc, false);
+    assert.equal(r2.targetMcLabel, 'МЦ 27');
+
+    // Пакетная отправка
+    const batch = await store.saveBatch([
+      {
+        sheetName: 'Кристина',
+        date: '2026-12-27',
+        dayIndex: 0,
+        mcMode: 'current',
+        expectedMcLabel: 'МЦ 47',
+        rows: [{ rowNum: 6, values: ['22,5', '10'], skipped: false, note: '', noteChanged: false }],
+        newExercises: []
+      },
+      {
+        sheetName: 'Сплит 4 (Паша + Даник)',
+        date: '2026-12-27',
+        dayIndex: 1,
+        mcMode: 'current',
+        expectedMcLabel: 'МЦ 7 (П)',
+        rows: [{ rowNum: 16, values: ['47,5', '8', '47,5', '8'], skipped: false, note: '', noteChanged: false }],
+        newExercises: []
+      }
+    ]);
+    assert.equal(batch.ok, true);
+    assert.equal(batch.results.length, 2);
+    assert.ok(batch.results.every((r) => r.ok));
+  });
+});
