@@ -7,17 +7,19 @@ import {
   escapeHtml,
   formatShortDateRu,
   formatTimeAgo,
+  getAvailableTemplateMcs,
   normalizeDayLabel,
   stepRepsValue,
   stepWeightValue
 } from './utils.js';
 
 export class WorkoutView {
-  constructor({ rootEl, state, onDirtyChange, onOpenAddExercise }) {
+  constructor({ rootEl, state, onDirtyChange, onOpenAddExercise, onOpenTemplateMc }) {
     this.rootEl = rootEl;
     this.state = state;
     this.onDirtyChange = onDirtyChange;
     this.onOpenAddExercise = onOpenAddExercise;
+    this.onOpenTemplateMc = onOpenTemplateMc;
   }
 
   render() {
@@ -51,6 +53,22 @@ export class WorkoutView {
     const targetDateLabel = mcMode === 'new'
       ? formatShortDateRu(this.state.dateIso)
       : (client.mcDateLabel || formatShortDateRu(this.state.dateIso));
+
+    const templateMcIndex = this.state.getTemplateMcIndex(client.sheetName, dayIndex, mcMode);
+    const availableTemplates = getAvailableTemplateMcs(client, dayIndex, mcMode);
+    const activeTemplate = templateMcIndex !== null
+      ? availableTemplates.find((t) => t.index === templateMcIndex) || null
+      : null;
+    const templateBtnHtml = availableTemplates.length
+      ? `<button id="btn-open-template-mc" class="template-mc-btn ${activeTemplate ? 'is-custom' : ''}" type="button">Шаблон: ${escapeHtml(activeTemplate ? activeTemplate.label : 'Авто')} ▾</button>`
+      : '';
+    const hintText = activeTemplate
+      ? `Предзаполнено из ${activeTemplate.label}${activeTemplate.dateLabel ? ` (${activeTemplate.dateLabel})` : ''} · нажмите «Отправить» для записи`
+      : mcMode === 'new'
+        ? 'Новый МЦ — старт с прошлых весов'
+        : !client.isCurrentMcThisWeek && !day.hasCurrentData
+          ? `Дозапись в ${client.currentMcLabel} (без новых колонок)`
+          : '';
 
     const archiveKey = `${client.sheetName}::${dayIndex}`;
     const showArchive = this.state.expandedArchiveDays.has(archiveKey);
@@ -122,14 +140,11 @@ export class WorkoutView {
         ${headHtml}
         <div class="day-banner">
           <span>${escapeHtml(day.name)}</span>
-          <span class="day-banner-sub">${
-            mcMode === 'new'
-              ? 'Новый МЦ — старт с прошлых весов'
-              : !client.isCurrentMcThisWeek && !day.hasCurrentData
-                ? `Дозапись в ${escapeHtml(client.currentMcLabel)} (без новых колонок)`
-                : 'Текущий МЦ'
-          }</span>
+          <div class="day-banner-right">
+            ${templateBtnHtml || `<span class="day-banner-sub">${mcMode === 'new' ? 'Новый МЦ' : 'Текущий МЦ'}</span>`}
+          </div>
         </div>
+        ${hintText ? `<div class="day-hint-bar">${escapeHtml(hintText)}</div>` : ''}
 
         <div class="tbl-body">
           ${bodyRowsHtml}
@@ -319,6 +334,11 @@ export class WorkoutView {
         this.render();
         this.onDirtyChange();
       });
+    });
+
+    // Открытие модалки выбора шаблона МЦ
+    this.rootEl.querySelector('#btn-open-template-mc')?.addEventListener('click', () => {
+      if (this.onOpenTemplateMc) this.onOpenTemplateMc(client, dayIndex, mcMode);
     });
 
     // Открытие модалки добавления упражнения

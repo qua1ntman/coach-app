@@ -10,6 +10,7 @@ import {
   computeDefaultMcMode,
   formatHeaderDateRu,
   formatShortDateRu,
+  getAvailableTemplateMcs,
   getMondayIso,
   isMeasurementRow,
   isWarmupRow,
@@ -539,5 +540,161 @@ describe('Regression: promoteClientToToday_ sheet tab ordering', () => {
     const otherDay = await store.getClient('Мария', '2026-12-30', { promoteToToday: true });
     assert.equal(otherDay.moved, false);
     assert.equal(otherDay.movedToPos, null);
+  });
+});
+
+describe('Template MC selection', () => {
+  const makeClientWithHistory = (withMcHistory = true) => {
+    const client = {
+      sheetName: 'Артур',
+      displayName: 'Артур',
+      cols: 2,
+      isSplit: false,
+      currentMcLabel: 'МЦ 26',
+      nextMcLabel: 'МЦ 27',
+      mcDateIso: '2026-12-28',
+      days: [
+        {
+          index: 0,
+          name: 'День 1',
+          hasCurrentData: true,
+          rows: [
+            {
+              rowNum: 4,
+              name: 'Разогрев 3-4 мин',
+              isWarmup: true,
+              isArchive: false,
+              currentValues: ['', ''],
+              prevValues: ['', ''],
+              latestValues: ['', ''],
+              history: [
+                { label: 'МЦ 26', values: ['', ''] },
+                { label: 'МЦ 25', values: ['', ''] },
+                { label: 'МЦ 24', values: ['', ''] },
+                { label: 'МЦ 23', values: ['', ''] }
+              ]
+            },
+            {
+              rowNum: 6,
+              name: 'Жим лёжа',
+              isWarmup: false,
+              isArchive: false,
+              currentValues: ['22,5', '8'],
+              prevValues: ['20', '9'],
+              latestValues: ['22,5', '8'],
+              note: '',
+              history: [
+                { label: 'МЦ 26', values: ['22,5', '8'] },
+                { label: 'МЦ 25', values: ['20', '9'] },
+                { label: 'МЦ 24', values: ['17,5', '10'] },
+                { label: 'МЦ 23', values: ['', ''] }
+              ]
+            },
+            {
+              rowNum: 7,
+              name: 'Тяга гантели',
+              isWarmup: false,
+              isArchive: false,
+              currentValues: ['15', '8'],
+              prevValues: ['15', '7'],
+              latestValues: ['15', '8'],
+              note: '',
+              history: [
+                { label: 'МЦ 26', values: ['15', '8'] },
+                { label: 'МЦ 25', values: ['15', '7'] },
+                { label: 'МЦ 24', values: ['', ''] },
+                { label: 'МЦ 23', values: ['', ''] }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    if (withMcHistory) {
+      client.mcHistory = [
+        { index: 0, label: 'МЦ 26', dateLabel: '28.12.26' },
+        { index: 1, label: 'МЦ 25', dateLabel: '21.12.26' },
+        { index: 2, label: 'МЦ 24', dateLabel: '14.12.26' },
+        { index: 3, label: 'МЦ 23', dateLabel: '07.12.26' }
+      ];
+    }
+    return client;
+  };
+
+  it('resolveInitialRowState pulls exact historical values when templateMcIndex is set', () => {
+    const client = makeClientWithHistory(true);
+    const bench = client.days[0].rows[1];
+    const row = client.days[0].rows[2];
+
+    assert.deepEqual(resolveInitialRowState(bench, 'current', 2, 2), {
+      values: ['17,5', '10'],
+      source: 'prefilled',
+      prevRef: ['17,5', '10']
+    });
+    assert.deepEqual(resolveInitialRowState(row, 'current', 2, 2), {
+      values: ['', ''],
+      source: 'empty',
+      prevRef: ['15', '7']
+    });
+  });
+
+  it('getAvailableTemplateMcs filters offsets by mode, skips empty MCs, and supports legacy responses without mcHistory', () => {
+    const client = makeClientWithHistory(true);
+    const curList = getAvailableTemplateMcs(client, 0, 'current');
+    assert.deepEqual(curList.map((t) => t.label), ['МЦ 25', 'МЦ 24']);
+    assert.equal(curList[0].dateLabel, '21.12.26');
+    assert.equal(curList[0].filledCount, 2);
+    assert.match(curList[0].preview, /Жим лёжа 20×9/);
+    assert.equal(curList[1].filledCount, 1);
+
+    const newList = getAvailableTemplateMcs(client, 0, 'new');
+    assert.deepEqual(newList.map((t) => t.label), ['МЦ 26', 'МЦ 25', 'МЦ 24']);
+
+    const legacyClient = makeClientWithHistory(false);
+    const legacyList = getAvailableTemplateMcs(legacyClient, 0, 'current');
+    assert.deepEqual(legacyList.map((t) => t.label), ['МЦ 25', 'МЦ 24']);
+    assert.equal(legacyList[0].dateLabel, '');
+  });
+
+  it('AppState switches to template MC, preserves notes/newExercises, enables submit, and clears cleanly', () => {
+    const mem = new Map();
+    const prevLS = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k)
+    };
+    try {
+      const state = new AppState();
+      state.dateIso = '2026-12-29';
+      const client = makeClientWithHistory(true);
+      state.clientsMap.set('Артур', client);
+
+      // Заметка и новое упражнение должны пережить переключение шаблона
+      state.updateRowNote('Артур', 0, 'current', 6, 'пауза 2 сек', ['22,5', '8']);
+      state.addNewExercise('Артур', 0, 'current', { name: 'Молитва', values: ['12', '15'], note: '', blockColor: 'blue' });
+      state.updateRowValue('Артур', 0, 'current', 6, 0, '99', ['22,5', '8']);
+
+      state.setTemplateMcIndex('Артур', 0, 'current', 2); // МЦ 24
+      assert.equal(state.getTemplateMcIndex('Артур', 0, 'current'), 2);
+      assert.equal(state.hasPrefilledDayValues('Артур', 0, 'current'), true);
+
+      const benchEff = state.getEffectiveRow(client, 0, 'current', client.days[0].rows[1]);
+      assert.deepEqual(benchEff.values, ['17,5', '10']);
+      assert.equal(benchEff.note, 'пауза 2 сек');
+      assert.equal(benchEff.noteChanged, true);
+
+      const payload = state.buildSavePayload('Артур', 0, 'current');
+      assert.equal(payload.rows.length, 1); // в МЦ 24 заполнено только Жим лёжа
+      assert.deepEqual(payload.rows[0].values, ['17,5', '10']);
+      assert.equal(payload.rows[0].note, 'пауза 2 сек');
+      assert.equal(payload.newExercises.length, 1);
+      assert.equal(payload.newExercises[0].name, 'Молитва');
+
+      state.clearTemplateMc('Артур');
+      assert.equal(state.getTemplateMcIndex('Артур', 0, 'current'), null);
+    } finally {
+      globalThis.localStorage = prevLS;
+    }
   });
 });

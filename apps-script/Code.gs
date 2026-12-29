@@ -681,7 +681,7 @@ function readClientSheet_(ss, sheetName, targetDateIso) {
   const cols = isSplit ? 4 : 2;
   const maxCols = sh.getMaxColumns();
   const lastRow = Math.max(2, sh.getLastRow());
-  const numOffsets = Math.max(1, Math.min(4, Math.floor((maxCols - 4) / cols)));
+  const numOffsets = Math.max(1, Math.min(12, Math.floor((maxCols - 4) / cols)));
   const dataWidth = cols * numOffsets;
 
   const headerVals = sh.getRange(1, 1, 2, Math.min(maxCols, 8)).getValues();
@@ -705,10 +705,20 @@ function readClientSheet_(ss, sheetName, targetDateIso) {
   const nextMcLabel = isSplit ? ("МЦ " + nextNum + " (П)") : ("МЦ " + nextNum);
 
   const mcLabels = [];
+  const mcHistory = [];
   if (lastRow >= 2 && dataWidth > 0) {
+    const mcDateRow = sh.getRange(1, 5, 1, dataWidth).getValues()[0];
     const mcHeaderRow = sh.getRange(2, 5, 1, dataWidth).getValues()[0];
     for (let off = 0; off < numOffsets; off++) {
-      mcLabels.push(String(mcHeaderRow[off * cols] || "").trim());
+      const lbl = String(mcHeaderRow[off * cols] || "").trim();
+      mcLabels.push(lbl);
+      const rawDt = mcDateRow[off * cols + 1];
+      const dtInfo = parseSheetDate_(rawDt, tz);
+      mcHistory.push({
+        index: off,
+        label: lbl || ("МЦ-" + off),
+        dateLabel: dtInfo.label || ""
+      });
     }
   }
 
@@ -777,7 +787,8 @@ function readClientSheet_(ss, sheetName, targetDateIso) {
       const currentValues = historySlices[0] || new Array(cols).fill("");
       const hasCurrent = currentValues.some(v => v !== "");
       let prevValues = new Array(cols).fill("");
-      for (let off = 1; off < historySlices.length; off++) {
+      const prevLimit = Math.min(3, historySlices.length - 1);
+      for (let off = 1; off <= prevLimit; off++) {
         if (historySlices[off].some(v => v !== "")) {
           prevValues = historySlices[off];
           break;
@@ -832,6 +843,7 @@ function readClientSheet_(ss, sheetName, targetDateIso) {
     isCurrentMcThisWeek: isCurrentMcThisWeek,
     isCurrentMcEmpty: isCurrentMcEmpty,
     defaultMcMode: defaultMcMode,
+    mcHistory: mcHistory,
     days: days
   };
 }

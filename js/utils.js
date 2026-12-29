@@ -227,7 +227,7 @@ export function computeAutoDayIndex(client, mcModeOrNull = null) {
   return 0;
 }
 
-export function resolveInitialRowState(exercise, mcMode, cols = 2) {
+export function resolveInitialRowState(exercise, mcMode, cols = 2, templateMcIndex = null) {
   const blank = () => new Array(cols).fill('');
   const cur = Array.isArray(exercise.currentValues) ? exercise.currentValues : blank();
   const prev = Array.isArray(exercise.prevValues) ? exercise.prevValues : blank();
@@ -236,6 +236,22 @@ export function resolveInitialRowState(exercise, mcMode, cols = 2) {
   const hasCur = cur.some((v) => String(v || '').trim() !== '');
   const hasPrev = prev.some((v) => String(v || '').trim() !== '');
   const hasLatest = latest.some((v) => String(v || '').trim() !== '');
+
+  // Если пользователь явно выбрал конкретный прошлый МЦ в качестве шаблона
+  if (templateMcIndex !== null && templateMcIndex !== undefined && templateMcIndex >= 0) {
+    const histEntry = Array.isArray(exercise.history) ? exercise.history[templateMcIndex] : null;
+    const rawVals = Array.isArray(histEntry?.values) ? histEntry.values : [];
+    const vals = blank();
+    for (let i = 0; i < cols; i++) {
+      vals[i] = rawVals[i] !== undefined && rawVals[i] !== null ? String(rawVals[i]) : '';
+    }
+    const hasTpl = vals.some((v) => String(v || '').trim() !== '');
+    return {
+      values: vals,
+      source: hasTpl ? 'prefilled' : 'empty',
+      prevRef: hasTpl ? [...vals] : (hasPrev ? [...prev] : blank())
+    };
+  }
 
   if (mcMode === 'new') {
     if (hasLatest) {
@@ -252,6 +268,80 @@ export function resolveInitialRowState(exercise, mcMode, cols = 2) {
     return { values: [...prev], source: 'prefilled', prevRef: [...prev] };
   }
   return { values: blank(), source: 'empty', prevRef: blank() };
+}
+
+export function getAvailableTemplateMcs(client, dayIndex = 0, mcMode = 'current') {
+  if (!client || !Array.isArray(client.days)) return [];
+  const day = client.days[dayIndex] || client.days[0];
+  if (!day || !Array.isArray(day.rows)) return [];
+
+  const minOffset = mcMode === 'new' ? 0 : 1;
+  const regularRows = day.rows.filter((r) => !r.isWarmup && !r.isArchive);
+  if (!regularRows.length) return [];
+
+  let candidates = [];
+  if (Array.isArray(client.mcHistory) && client.mcHistory.length) {
+    candidates = client.mcHistory.map((m, idx) => ({
+      index: typeof m.index === 'number' ? m.index : idx,
+      label: String(m.label || `МЦ-${idx}`),
+      dateLabel: String(m.dateLabel || '')
+    }));
+  } else {
+    // Обратная совместимость со старой версией Code.gs (без поля mcHistory)
+    let longestRow = null;
+    regularRows.forEach((r) => {
+      if (Array.isArray(r.history) && (!longestRow || r.history.length > longestRow.history.length)) {
+        longestRow = r;
+      }
+    });
+    if (longestRow) {
+      candidates = longestRow.history.map((h, idx) => ({
+        index: idx,
+        label: String(h.label || `МЦ-${idx}`),
+        dateLabel: ''
+      }));
+    }
+  }
+
+  const out = [];
+  candidates.forEach((cand) => {
+    if (cand.index < minOffset) return;
+    let filledCount = 0;
+    const previews = [];
+
+    regularRows.forEach((r) => {
+      const h = Array.isArray(r.history) ? r.history[cand.index] : null;
+      const vals = Array.isArray(h?.values) ? h.values : [];
+      const nonEmpty = vals.some((v) => String(v || '').trim() !== '');
+      if (!nonEmpty) return;
+      filledCount++;
+      if (previews.length < 2) {
+        const w1 = String(vals[0] || '').trim();
+        const r1 = String(vals[1] || '').trim();
+        if (client.isSplit) {
+          const w2 = String(vals[2] || '').trim();
+          const pair = [w1, w2].filter(Boolean).join('/');
+          previews.push(pair ? `${r.name} ${pair}` : r.name);
+        } else if (w1 && r1) {
+          previews.push(`${r.name} ${w1}×${r1}`);
+        } else {
+          previews.push(`${r.name} ${w1 || r1}`);
+        }
+      }
+    });
+
+    if (filledCount > 0) {
+      out.push({
+        index: cand.index,
+        label: cand.label,
+        dateLabel: cand.dateLabel,
+        filledCount,
+        preview: previews.join(' · ')
+      });
+    }
+  });
+
+  return out;
 }
 
 export function findNearestSlotIndex(scheduled, nowDate = new Date()) {

@@ -38,6 +38,7 @@ export class AppState {
     // UI per-client state (non-persisted selection cache)
     this.selectedDayByClient = new Map(); // sheetName -> dayIndex
     this.mcModeOverrideByKey = new Map(); // `${sheetName}::${dayIndex}` -> 'current' | 'new'
+    this.templateMcByKey = new Map(); // `${sheetName}::${dayIndex}::${mcMode}` -> number | null
     this.focusedCell = null; // { sheetName, rowNum, colIdx, isNew? }
     this.expandedNotes = new Set(); // `${sheetName}::${rowNum}`
     this.expandedArchiveDays = new Set(); // `${sheetName}::${dayIndex}`
@@ -64,6 +65,7 @@ export class AppState {
     this.clientsMap.clear();
     this.selectedDayByClient.clear();
     this.mcModeOverrideByKey.clear();
+    this.templateMcByKey.clear();
     this.focusedCell = null;
 
     this.scheduled.forEach((sc) => {
@@ -206,10 +208,54 @@ export class AppState {
     writeJson(DRAFTS_KEY, this.drafts);
   }
 
+  getTemplateMcIndex(sheetName, dayIndex = this.getSelectedDayIndex(sheetName), mcMode = this.getMcMode(sheetName, dayIndex)) {
+    const key = `${sheetName}::${dayIndex}::${mcMode}`;
+    if (!this.templateMcByKey.has(key)) return null;
+    const val = this.templateMcByKey.get(key);
+    return typeof val === 'number' && val >= 0 ? val : null;
+  }
+
+  setTemplateMcIndex(sheetName, dayIndex, mcMode, mcIdx) {
+    const key = `${sheetName}::${dayIndex}::${mcMode}`;
+    const normalized = mcIdx === null || mcIdx === undefined ? null : Number(mcIdx);
+    this.templateMcByKey.set(key, normalized);
+
+    // Сбрасываем ручные правки/пропуски значений в текущем черновике дня,
+    // но сохраняем заметки и добавленные вручную упражнения
+    const draftKey = this._draftKey(sheetName, dayIndex, mcMode);
+    const draft = this.drafts[draftKey];
+    if (draft && draft.rows) {
+      const nextRows = {};
+      Object.entries(draft.rows).forEach(([rowKey, r]) => {
+        if (r && r.noteChanged) {
+          nextRows[rowKey] = {
+            values: [],
+            touched: [],
+            skipped: false,
+            note: r.note,
+            noteChanged: true
+          };
+        }
+      });
+      draft.rows = nextRows;
+      draft.updatedAt = Date.now();
+      this._persistDrafts();
+    }
+    this.focusedCell = null;
+  }
+
+  clearTemplateMc(sheetName) {
+    const prefix = `${sheetName}::`;
+    for (const key of [...this.templateMcByKey.keys()]) {
+      if (key.startsWith(prefix)) this.templateMcByKey.delete(key);
+    }
+  }
+
   getEffectiveRow(client, dayIndex, mcMode, exercise) {
     const draft = this.getDraft(client.sheetName, dayIndex, mcMode);
     const dRow = draft.rows[String(exercise.rowNum)];
-    const init = resolveInitialRowState(exercise, mcMode, client.cols);
+    const templateMcIndex = this.getTemplateMcIndex(client.sheetName, dayIndex, mcMode);
+    const init = resolveInitialRowState(exercise, mcMode, client.cols, templateMcIndex);
     if (!dRow) {
       return {
         values: init.values,
@@ -391,7 +437,8 @@ export class AppState {
     if (!cl) return false;
     const day = cl.days[dayIndex] || cl.days[0];
     if (!day) return false;
-    const isNewDayEntry = mcMode === 'new' || !day.hasCurrentData;
+    const hasCustomTemplate = this.getTemplateMcIndex(sheetName, dayIndex, mcMode) !== null;
+    const isNewDayEntry = mcMode === 'new' || !day.hasCurrentData || hasCustomTemplate;
     if (!isNewDayEntry) return false;
     return day.rows.some((ex) => {
       if (ex.isWarmup || ex.isArchive) return false;
@@ -407,7 +454,8 @@ export class AppState {
     if (!day) return null;
 
     const draft = this.getDraft(sheetName, dayIndex, mcMode);
-    const isNewDayEntry = mcMode === 'new' || !day.hasCurrentData;
+    const hasCustomTemplate = this.getTemplateMcIndex(sheetName, dayIndex, mcMode) !== null;
+    const isNewDayEntry = mcMode === 'new' || !day.hasCurrentData || hasCustomTemplate;
     const rows = [];
 
     day.rows.forEach((ex) => {

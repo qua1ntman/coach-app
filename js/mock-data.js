@@ -72,11 +72,54 @@ function mkRow(rowNum, name, blockColor, pct, currentValues, prevValues, note = 
   };
 }
 
+function stepBackWeight(raw, steps) {
+  const s = String(raw || '').trim();
+  if (!/^-?\d+(?:[.,]\d+)?$/.test(s)) return s;
+  const n = Number(s.replace(',', '.'));
+  const dec = Math.max(0, n - (n >= 40 ? 2.5 : n >= 15 ? 1 : 0.5) * steps);
+  const rounded = Math.round(dec * 2) / 2;
+  return String(rounded).replace('.', ',');
+}
+
+function attachMockHistory(clients) {
+  Object.values(clients).forEach((cl) => {
+    const m = String(cl.currentMcLabel || 'МЦ 1').match(/\d+/);
+    const curNum = m ? Number(m[0]) : 1;
+    const mkLbl = (offset) => {
+      const num = Math.max(1, curNum - offset);
+      return cl.isSplit ? `МЦ ${num} (П)` : `МЦ ${num}`;
+    };
+    const baseIso = cl.mcDateIso || '';
+    cl.mcHistory = [0, 1, 2, 3].map((off) => ({
+      index: off,
+      label: mkLbl(off),
+      dateLabel: baseIso ? formatShortDateRu(shiftIsoDate(baseIso, -7 * off)) : ''
+    }));
+
+    cl.days.forEach((d) => {
+      d.rows.forEach((r) => {
+        const cur = r.currentValues;
+        const prev = r.prevValues;
+        const base = prev.some((v) => String(v || '').trim() !== '') ? prev : cur;
+        const older1 = base.map((v, idx) => (idx % 2 === 0 ? stepBackWeight(v, 1) : v));
+        const older2 = base.map((v, idx) => (idx % 2 === 0 ? stepBackWeight(v, 2) : v));
+        r.history = [
+          { label: cl.mcHistory[0].label, values: [...cur] },
+          { label: cl.mcHistory[1].label, values: [...prev] },
+          { label: cl.mcHistory[2].label, values: older1 },
+          { label: cl.mcHistory[3].label, values: older2 }
+        ];
+      });
+    });
+  });
+  return clients;
+}
+
 function buildInitialClients(todayIso) {
   const thisMonday = getMondayIso(todayIso);
   const lastMonday = shiftIsoDate(thisMonday, -7);
 
-  return {
+  const rawClients = {
     'Артур': {
       sheetName: 'Артур',
       displayName: 'Артур',
@@ -460,6 +503,7 @@ function buildInitialClients(todayIso) {
       ]
     }
   };
+  return attachMockHistory(rawClients);
 }
 
 function enrichClient(client, targetDateIso) {
@@ -529,6 +573,8 @@ export function createMockStore(initialDateIso = toIsoDate(new Date())) {
 
     if (mcMode === 'new' && (!expectedMcLabel || cl.currentMcLabel === expectedMcLabel)) {
       const nextLabel = parseNextMcLabel(cl.currentMcLabel, cl.isSplit);
+      const mon = getMondayIso(dateIso);
+      const monLabel = formatShortDateRu(mon);
       cl.days.forEach((d) => {
         d.rows.forEach((r) => {
           if (r.currentValues.some((v) => String(v || '').trim() !== '')) {
@@ -536,18 +582,27 @@ export function createMockStore(initialDateIso = toIsoDate(new Date())) {
             r.latestValues = [...r.currentValues];
           }
           r.currentValues = new Array(cl.cols).fill('');
+          if (Array.isArray(r.history)) {
+            r.history.unshift({ label: nextLabel, values: [...r.currentValues] });
+          }
         });
       });
+      if (Array.isArray(cl.mcHistory)) {
+        cl.mcHistory.unshift({ index: 0, label: nextLabel, dateLabel: monLabel });
+        cl.mcHistory = cl.mcHistory.map((m, idx) => ({ ...m, index: idx }));
+      }
       cl.currentMcLabel = nextLabel;
       cl.nextMcLabel = parseNextMcLabel(nextLabel, cl.isSplit);
-      const mon = getMondayIso(dateIso);
       cl.mcDateIso = mon;
-      cl.mcDateLabel = formatShortDateRu(mon);
+      cl.mcDateLabel = monLabel;
       createdNewMc = true;
     } else if (!cl.mcDateIso) {
       const mon = getMondayIso(dateIso);
       cl.mcDateIso = mon;
       cl.mcDateLabel = formatShortDateRu(mon);
+      if (Array.isArray(cl.mcHistory) && cl.mcHistory[0]) {
+        cl.mcHistory[0].dateLabel = cl.mcDateLabel;
+      }
     }
 
     const rowByNum = new Map();
@@ -564,6 +619,9 @@ export function createMockStore(initialDateIso = toIsoDate(new Date())) {
         if (r.currentValues.some((v) => v !== '')) {
           r.latestValues = [...r.currentValues];
         }
+      }
+      if (Array.isArray(r.history) && r.history[0]) {
+        r.history[0].values = [...r.currentValues];
       }
       if (item.noteChanged === true) {
         r.note = String(item.note || '').trim();

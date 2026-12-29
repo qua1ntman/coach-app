@@ -17,7 +17,7 @@ import {
 } from './auth.js';
 import { ClientWheelPicker } from './picker.js';
 import { AppState } from './state.js';
-import { escapeHtml, findNearestSlotIndex, formatHeaderDateRu, shiftIsoDate, toIsoDate } from './utils.js';
+import { escapeHtml, findNearestSlotIndex, formatHeaderDateRu, getAvailableTemplateMcs, shiftIsoDate, toIsoDate } from './utils.js';
 import { WorkoutView } from './workout.js';
 
 const state = new AppState();
@@ -362,6 +362,7 @@ async function sendCurrentClient() {
     if (res.client) {
       state.setClientData(res.client);
       state.clearMcModeOverrides(client.sheetName);
+      state.clearTemplateMc(client.sheetName);
       state.setMcMode(client.sheetName, 'current', dayIndex);
     }
     state.markClientSent(client.sheetName, res.targetMcLabel || client.currentMcLabel);
@@ -401,6 +402,7 @@ async function sendAllDirty() {
         if (r.client) {
           state.setClientData(r.client);
           state.clearMcModeOverrides(orig.sheetName);
+          state.clearTemplateMc(orig.sheetName);
           state.setMcMode(orig.sheetName, 'current', orig.dayIndex);
         }
         state.markClientSent(orig.sheetName, r.targetMcLabel || orig.expectedMcLabel);
@@ -488,6 +490,63 @@ function renderAllClientsList(query) {
       }
     });
   });
+}
+
+function openTemplateMcModal(client, dayIndex, mcMode) {
+  const day = client.days[dayIndex] || client.days[0];
+  if (!day) return;
+  const activeIdx = state.getTemplateMcIndex(client.sheetName, dayIndex, mcMode);
+  const templates = getAvailableTemplateMcs(client, dayIndex, mcMode);
+  $('template-mc-subtitle').textContent = `${client.displayName} · ${day.name}`;
+
+  const autoHtml = `
+    <button type="button" class="template-mc-item ${activeIdx === null ? 'active' : ''}" data-mc-idx="auto">
+      <div class="template-mc-main">
+        <div class="template-mc-top">
+          <span class="template-mc-label">Авто (последние значения)</span>
+        </div>
+        <div class="template-mc-preview">Стандартное предзаполнение из ближайших заполненных МЦ</div>
+      </div>
+      ${activeIdx === null ? '<span class="template-mc-check">✓</span>' : ''}
+    </button>
+  `;
+
+  const itemsHtml = templates
+    .map((t) => `
+      <button type="button" class="template-mc-item ${activeIdx === t.index ? 'active' : ''}" data-mc-idx="${t.index}">
+        <div class="template-mc-main">
+          <div class="template-mc-top">
+            <span class="template-mc-label">${escapeHtml(t.label)}</span>
+            ${t.dateLabel ? `<span class="template-mc-chip">${escapeHtml(t.dateLabel)}</span>` : ''}
+            <span class="template-mc-chip">${t.filledCount} упр.</span>
+          </div>
+          <div class="template-mc-preview">${escapeHtml(t.preview || 'Нет данных для предпросмотра')}</div>
+        </div>
+        ${activeIdx === t.index ? '<span class="template-mc-check">✓</span>' : ''}
+      </button>
+    `)
+    .join('');
+
+  const listEl = $('template-mc-list');
+  listEl.innerHTML = autoHtml + itemsHtml;
+  listEl.querySelectorAll('.template-mc-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const raw = btn.dataset.mcIdx;
+      const chosenIdx = raw === 'auto' ? null : Number(raw);
+      state.setTemplateMcIndex(client.sheetName, dayIndex, mcMode, chosenIdx);
+      closeModal('modal-template-mc');
+      picker.refreshBadges();
+      renderActiveWorkout();
+      if (chosenIdx === null) {
+        showToast('Шаблон: Авто', 'info', 1600);
+      } else {
+        const picked = templates.find((t) => t.index === chosenIdx);
+        showToast(`Шаблон: ${picked ? picked.label : 'выбран'}`, 'ok', 1800);
+      }
+    });
+  });
+
+  openModal('modal-template-mc');
 }
 
 function openAddExerciseModal(client, dayIndex, mcMode) {
@@ -739,7 +798,8 @@ async function boot() {
       syncDock();
       picker.refreshBadges();
     },
-    onOpenAddExercise: openAddExerciseModal
+    onOpenAddExercise: openAddExerciseModal,
+    onOpenTemplateMc: openTemplateMcModal
   });
 
   setupGateListeners();
