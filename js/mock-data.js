@@ -532,8 +532,133 @@ const ALL_CLIENT_LIST = [
   'Вадим'
 ];
 
+function buildTemplateClient(name, gender, dateIso) {
+  const isFemale = gender === 'female';
+  const mondayIso = getMondayIso(dateIso);
+  const mondayLabel = formatShortDateRu(mondayIso);
+  const empty = ['', ''];
+
+  const days = isFemale
+    ? [
+        {
+          index: 0,
+          name: 'День 1',
+          shortName: 'День 1',
+          rowNum: 3,
+          rows: [
+            mkRow(4, 'Разогрев 4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(5, 'Суставная разминка 2-4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(6, 'Румынская тяга', 'mint', '', empty, empty),
+            mkRow(7, 'Тяга каната к лицу', 'mint', '', empty, empty),
+            mkRow(8, 'Жим стоя', 'peach', '', empty, empty),
+            mkRow(9, 'Вертикальная тяга', 'peach', '', empty, empty),
+            mkRow(10, 'Зашагивания на платформу', 'blue', '', empty, empty),
+            mkRow(11, 'Скручивания', 'blue', '', empty, empty),
+            mkRow(12, 'Кардио 15 мин', 'warmup', '', empty, empty, '', true)
+          ]
+        },
+        {
+          index: 1,
+          name: 'День 2',
+          shortName: 'День 2',
+          rowNum: 13,
+          rows: [
+            mkRow(14, 'Разогрев 4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(15, 'Присед', 'mint', '', empty, empty),
+            mkRow(16, 'Махи на среднюю дельту', 'mint', '', empty, empty),
+            mkRow(17, 'Жим лёжа', 'peach', '', empty, empty),
+            mkRow(18, 'Горизонтальная тяга блока', 'peach', '', empty, empty),
+            mkRow(19, 'Ягодичный мостик', 'blue', '', empty, empty),
+            mkRow(20, 'Кардио 15 мин', 'warmup', '', empty, empty, '', true)
+          ]
+        },
+        {
+          index: 2,
+          name: 'День 3',
+          shortName: 'День 3',
+          rowNum: 21,
+          rows: [
+            mkRow(22, 'Разогрев 4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(23, 'Болгарские выпады', 'mint', '', empty, empty),
+            mkRow(24, 'Бабочка на плечи', 'mint', '', empty, empty),
+            mkRow(25, 'Жим гантелей', 'peach', '', empty, empty),
+            mkRow(26, 'Тяга гантели', 'peach', '', empty, empty),
+            mkRow(27, 'Жим ногами', 'blue', '', empty, empty),
+            mkRow(28, 'Кардио 15 мин', 'warmup', '', empty, empty, '', true)
+          ]
+        }
+      ]
+    : [
+        {
+          index: 0,
+          name: 'День 1',
+          shortName: 'День 1',
+          rowNum: 3,
+          rows: [
+            mkRow(4, 'Разогрев 3-4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(5, 'Суставная разминка', 'warmup', '', empty, empty, '', true),
+            mkRow(6, 'Жим лёжа', 'mint', '', empty, empty),
+            mkRow(7, 'Горизонтальная тяга', 'mint', '', empty, empty),
+            mkRow(8, 'Приседания', 'peach', '', empty, empty),
+            mkRow(9, 'Лицевая тяга', 'peach', '', empty, empty),
+            mkRow(10, 'Бицепс с гантелями', 'blue', '', empty, empty),
+            mkRow(11, 'Французский с гантелями', 'blue', '', empty, empty),
+            mkRow(12, 'Пресс в тренажёре', 'blue', '', empty, empty)
+          ]
+        },
+        {
+          index: 1,
+          name: 'День 2',
+          shortName: 'День 2',
+          rowNum: 13,
+          rows: [
+            mkRow(14, 'Разогрев 3-4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(15, 'Суставная разминка', 'warmup', '', empty, empty, '', true),
+            mkRow(16, 'Жим стоя', 'mint', '', empty, empty),
+            mkRow(17, 'Вертикальная тяга', 'mint', '', empty, empty),
+            mkRow(18, 'Румынская тяга', 'peach', '', empty, empty),
+            mkRow(19, 'Махи на среднюю дельту', 'peach', '', empty, empty),
+            mkRow(20, 'Штанга на бицепс', 'blue', '', empty, empty),
+            mkRow(21, 'Сгибания в блоке палка', 'blue', '', empty, empty),
+            mkRow(22, 'Пресс в тренажёре', 'blue', '', empty, empty)
+          ]
+        },
+        {
+          index: 2,
+          name: 'День 3',
+          shortName: 'День 3',
+          rowNum: 23,
+          rows: [
+            mkRow(24, 'Разогрев 3-4 мин', 'warmup', '', empty, empty, '', true),
+            mkRow(25, 'Жим гантель', 'mint', '', empty, empty),
+            mkRow(26, 'Тяга гантели в наклоне', 'mint', '', empty, empty),
+            mkRow(27, 'Жим ногами', 'peach', '', empty, empty),
+            mkRow(28, 'Разведения в бабочке', 'peach', '', empty, empty),
+            mkRow(29, 'Трицепс в блоке над головой', 'blue', '', empty, empty),
+            mkRow(30, 'Скручивания', 'blue', '', empty, empty)
+          ]
+        }
+      ];
+
+  return {
+    sheetName: name,
+    displayName: name,
+    bodyWeight: '',
+    isSplit: false,
+    partnerName: '',
+    cols: 2,
+    currentMcLabel: 'МЦ 1',
+    nextMcLabel: 'МЦ 2',
+    mcDateIso: mondayIso,
+    mcDateLabel: mondayLabel,
+    mcHistory: [{ index: 0, label: 'МЦ 1', dateLabel: mondayLabel }],
+    days
+  };
+}
+
 export function createMockStore(initialDateIso = toIsoDate(new Date())) {
   const clients = buildInitialClients(initialDateIso);
+  const allClientsList = [...ALL_CLIENT_LIST];
   const todayIso = initialDateIso;
   const yesterdayIso = shiftIsoDate(todayIso, -1);
   const tomorrowIso = shiftIsoDate(todayIso, 1);
@@ -697,7 +822,7 @@ export function createMockStore(initialDateIso = toIsoDate(new Date())) {
         tz: 'Europe/Minsk',
         mondayIso: getMondayIso(dateIso),
         scheduled,
-        allClients: [...ALL_CLIENT_LIST],
+        allClients: [...allClientsList],
         exerciseCatalog: [...DEMO_EXERCISE_CATALOG],
         serverTime: new Date().toISOString(),
         isDemo: true
@@ -717,6 +842,42 @@ export function createMockStore(initialDateIso = toIsoDate(new Date())) {
       const moved = shouldPromote && !scheduledNames.includes(sheetName);
       const movedToPos = moved ? 3 + scheduledNames.length : null;
       return { ok: true, client: enrichClient(cl, dateIso), moved, movedToPos };
+    },
+
+    async createClient({ name, gender = 'male', date = todayIso, promoteToToday = false } = {}) {
+      const cleanName = String(name || '').trim();
+      if (!cleanName) throw new Error('Введите имя нового клиента.');
+      if (cleanName.length > 80 || /[\[\]\*\?\/\\:]/.test(cleanName)) {
+        throw new Error('Имя содержит недопустимые символы ([ ] * ? / \\ :) или слишком длинное.');
+      }
+      const lower = cleanName.toLowerCase();
+      if (allClientsList.some((n) => n.toLowerCase() === lower) || Object.keys(clients).some((n) => n.toLowerCase() === lower)) {
+        throw new Error(`Клиент «${cleanName}» уже существует в таблице.`);
+      }
+
+      const normGender = gender === 'female' ? 'female' : 'male';
+      const templateName = normGender === 'female' ? '_Шаблон (Девушки)' : '_Шаблон (Парни)';
+      const newClient = buildTemplateClient(cleanName, normGender, date || todayIso);
+      clients[cleanName] = newClient;
+      allClientsList.push(cleanName);
+
+      const scheduledNames = [];
+      getScheduleEventsForDate(date || todayIso).forEach((ev) => {
+        ev.matchedSheets.forEach((m) => {
+          if (!scheduledNames.includes(m)) scheduledNames.push(m);
+        });
+      });
+      const moved = Boolean(promoteToToday) && (date || todayIso) === todayIso;
+      const movedToPos = moved ? 3 + scheduledNames.length : null;
+
+      return {
+        ok: true,
+        client: enrichClient(newClient, date || todayIso),
+        allClients: [...allClientsList],
+        templateName,
+        moved,
+        movedToPos
+      };
     },
 
     async saveWorkout(payload) {

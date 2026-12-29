@@ -93,6 +93,19 @@ export class CoachApi {
     return this._callRemote('getClient', { sheetName, date: dateIso, promoteToToday });
   }
 
+  async createClient({ name, gender = 'male', date, promoteToToday = false }) {
+    if (this.isDemo()) {
+      await new Promise((r) => setTimeout(r, 220));
+      return this._ensureMock().createClient({ name, gender, date, promoteToToday: Boolean(promoteToToday) });
+    }
+    return this._callRemote('createClient', {
+      name,
+      gender,
+      date,
+      promoteToToday: Boolean(promoteToToday)
+    });
+  }
+
   async saveWorkout(payload) {
     if (this.isDemo()) {
       await new Promise((r) => setTimeout(r, 220));

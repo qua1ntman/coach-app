@@ -136,8 +136,42 @@
         <h2 id="modal-clients-title">Открыть любого клиента</h2>
         <button class="sheet-close" type="button" data-close="modal-clients" aria-label="Закрыть">✕</button>
       </div>
+      <button id="btn-open-new-client" class="new-client-trigger" type="button">
+        <span>＋ Новый клиент по шаблону</span>
+        <span class="new-client-trigger-sub">Парни / Девушки</span>
+      </button>
       <input id="client-search-input" type="search" placeholder="Поиск по имени листа…" class="text-input sheet-search" autocomplete="off">
       <div id="all-clients-list" class="sheet-list"></div>
+    </div>
+  </div>
+
+  <!-- Нижний лист: Создать нового клиента по шаблону -->
+  <div id="modal-new-client" class="sheet-backdrop" hidden>
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-new-client-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2 id="modal-new-client-title">Новый клиент</h2>
+        <button class="sheet-close" type="button" data-close="modal-new-client" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="new-client-name">Имя нового клиента</label>
+        <input id="new-client-name" type="text" placeholder="Например, Дмитрий К" class="text-input" autocomplete="off" maxlength="80">
+      </div>
+      <div class="field-group">
+        <span class="field-label">Выберите шаблон программы</span>
+        <div id="new-client-gender-grid" class="gender-grid" role="radiogroup" aria-label="Шаблон программы">
+          <button type="button" class="gender-card gender-male active" data-gender="male" role="radio" aria-checked="true">
+            <span class="gender-title">Мужской</span>
+            <span class="gender-sub">_Шаблон (Парни) · 3 дня</span>
+          </button>
+          <button type="button" class="gender-card gender-female" data-gender="female" role="radio" aria-checked="false">
+            <span class="gender-title">Женский</span>
+            <span class="gender-sub">_Шаблон (Девушки) · 3 дня</span>
+          </button>
+        </div>
+      </div>
+      <p id="new-client-error" class="gate-error" hidden></p>
+      <button id="btn-confirm-create-client" class="btn btn-primary btn-lg btn-block" type="button">Создать карточку</button>
     </div>
   </div>
 

@@ -698,3 +698,207 @@ describe('Template MC selection', () => {
     }
   });
 });
+
+describe('New client creation from template', () => {
+  function makeCreateEnv() {
+    const logGrid = Array.from({ length: 15 }, () => ['', '', '']);
+    logGrid[0] = ['10:00', 'Артур', 'Артур'];
+    const cfgValues = {
+      B2: '',
+      B3: 3,
+      B4: '2',
+      B5: 'Обновлено: 29.12 05:30 (клиентов: 1)'
+    };
+
+    const sheetOrder = ['📊 Прогресс', '📈 Сводка', 'Артур', '_Шаблон (Парни)', '_Шаблон (Девушки)'];
+    const sheetsByName = new Map();
+    const cellStore = new Map();
+    let activeSheetName = sheetOrder[0];
+
+    function keyOf(shName, r, c) {
+      return `${shName}!${r}:${c}`;
+    }
+
+    function makeRangeObj(shName, r, c) {
+      const obj = {
+        getValue: () => cellStore.get(keyOf(shName, r, c)) ?? '',
+        setValue: (v) => { cellStore.set(keyOf(shName, r, c), v); return obj; },
+        getValues: () => [[cellStore.get(keyOf(shName, r, c)) ?? '']],
+        getDisplayValues: () => [['']],
+        getBackgrounds: () => [['#e2efda']],
+        setValues: (rows) => {
+          if (shName === '📅 Календарь' && r >= 8) {
+            for (let i = 0; i < rows.length; i++) {
+              for (let j = 0; j < rows[i].length; j++) {
+                logGrid[r - 8 + i][c - 1 + j] = rows[i][j];
+              }
+            }
+          }
+          return obj;
+        },
+        setNumberFormat: () => obj,
+        setFontSize: () => obj,
+        setFontColor: () => obj
+      };
+      return obj;
+    }
+
+    function makeSheet(initName, templateFrom = null) {
+      let curName = initName;
+      const sh = {
+        getName: () => curName,
+        setName: (nextName) => {
+          const idx = sheetOrder.indexOf(curName);
+          if (idx !== -1) sheetOrder[idx] = nextName;
+          sheetsByName.delete(curName);
+          sheetsByName.set(nextName, sh);
+          curName = nextName;
+          return sh;
+        },
+        getIndex: () => sheetOrder.indexOf(curName) + 1,
+        getMaxColumns: () => 6,
+        getLastRow: () => 4,
+        copyTo: () => {
+          const tempName = `__copy_${sheetOrder.length}`;
+          const copy = makeSheet(tempName, curName);
+          sheetOrder.push(tempName);
+          sheetsByName.set(tempName, copy);
+          return copy;
+        },
+        getRange: (a1OrRow, col, numRows, numCols) => {
+          if (curName === '📅 Календарь') {
+            if (typeof a1OrRow === 'string') {
+              if (a1OrRow === 'A8:C22') return { getValues: () => logGrid.map((r) => [...r]) };
+              if (a1OrRow === 'D2:E100') return { getValues: () => [] };
+              return { getValue: () => cfgValues[a1OrRow] ?? '', setValue: (v) => { cfgValues[a1OrRow] = v; } };
+            }
+            return makeRangeObj(curName, a1OrRow, col);
+          }
+          if (typeof a1OrRow === 'string') {
+            if (a1OrRow === 'A1') return makeRangeObj(curName, 1, 1);
+            if (a1OrRow === 'D1') return makeRangeObj(curName, 1, 4);
+            if (a1OrRow === 'E2') return makeRangeObj(curName, 2, 5);
+            if (a1OrRow === 'F2') return makeRangeObj(curName, 2, 6);
+            if (a1OrRow === 'G2') return makeRangeObj(curName, 2, 7);
+            if (a1OrRow === 'H2') return makeRangeObj(curName, 2, 8);
+            if (a1OrRow === 'A1:F2' || a1OrRow === 'A1:H2') {
+              return {
+                getValues: () => [
+                  [cellStore.get(keyOf(curName, 1, 1)) ?? '', 'Вес тела:', '', false, '', cellStore.get(keyOf(curName, 1, 6)) ?? ''],
+                  ['Упражнение', 'Тренд', '%', '↑ +МЦ / Зам.', 'МЦ 1', 'Повт']
+                ]
+              };
+            }
+            return makeRangeObj(curName, 1, 1);
+          }
+          if (a1OrRow === 3 && col === 1) {
+            return {
+              getValues: () => [['День 1'], [templateFrom === '_Шаблон (Девушки)' ? 'Румынская тяга' : 'Жим лёжа']],
+              getBackgrounds: () => [['#334155'], ['#e2efda']]
+            };
+          }
+          if (a1OrRow === 3 && col === 3) return { getDisplayValues: () => [['Зап. →'], ['']] };
+          if (a1OrRow === 3 && col === 4) return { getValues: () => [[false], ['']] };
+          if (a1OrRow === 3 && col === 5) return { getValues: () => [['', ''], ['', '']] };
+          if (a1OrRow === 1 && col === 5) return { getValues: () => [['', '']] };
+          if (a1OrRow === 2 && col === 5) return { getValues: () => [['МЦ 1', 'Повт']] };
+          return makeRangeObj(curName, a1OrRow, col);
+        }
+      };
+      if (templateFrom) {
+        cellStore.set(keyOf(initName, 1, 4), true);
+        cellStore.set(keyOf(initName, 2, 5), 'МЦ 1');
+        cellStore.set(keyOf(initName, 2, 6), 'Повт');
+      }
+      return sh;
+    }
+
+    sheetOrder.forEach((n) => sheetsByName.set(n, makeSheet(n)));
+    sheetsByName.set('📅 Календарь', makeSheet('📅 Календарь'));
+    cellStore.set(keyOf('_Шаблон (Парни)', 1, 1), 'Шаблон Парни');
+    cellStore.set(keyOf('_Шаблон (Девушки)', 1, 1), 'Шаблон Девушки');
+
+    const ss = {
+      getSpreadsheetTimeZone: () => 'Europe/Minsk',
+      getNumSheets: () => sheetOrder.length,
+      getSheets: () => sheetOrder.map((n) => sheetsByName.get(n)),
+      getSheetByName: (n) => sheetsByName.get(n) || null,
+      setActiveSheet: (sh) => { activeSheetName = sh.getName(); },
+      moveActiveSheet: (pos) => {
+        const curIdx = sheetOrder.indexOf(activeSheetName);
+        if (curIdx === -1) return;
+        sheetOrder.splice(curIdx, 1);
+        sheetOrder.splice(Math.max(0, Math.min(pos - 1, sheetOrder.length)), 0, activeSheetName);
+      }
+    };
+
+    const events = [
+      { getId: () => 'e1', getTitle: () => 'Артур', getColor: () => '2', getStartTime: () => new Date('2026-12-29T07:00:00Z'), getEndTime: () => new Date('2026-12-29T08:00:00Z') }
+    ];
+    const CalendarApp = { getDefaultCalendar: () => ({ getEvents: () => events }), getCalendarsByName: () => [] };
+    const Utilities = {
+      formatDate: (d, _tz, fmt) => {
+        if (fmt === 'yyyy-MM-dd') return '2026-12-29';
+        if (fmt === 'dd.MM') return '29.12';
+        if (fmt === 'dd.MM.yy') return '28.12.26';
+        if (fmt === 'yyyy') return '2026';
+        if (fmt === 'MM') return '12';
+        if (fmt === 'dd') return '29';
+        if (fmt === 'u') return '2';
+        if (fmt === 'HH:mm') return '10:00';
+        if (fmt === 'H') return '10';
+        if (fmt === 'm') return '0';
+        return '';
+      },
+      parseDate: (s) => new Date(String(s).replace(' ', 'T') + (String(s).includes(' ') ? 'Z' : 'T12:00:00Z'))
+    };
+
+    const code = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+    const ctx = vm.createContext({ Set, RegExp, Math, Date, Number, String, Boolean, Array, Object, CalendarApp, Utilities });
+    vm.runInContext(code, ctx);
+    return { create: ctx.createClientFromTemplate_, ss, sheetOrder, cellStore, logGrid };
+  }
+
+  it('copies male/female template sheets, sets A1/D1/F1, promotes tab, and rejects invalid/duplicate names', () => {
+    const { create, ss, sheetOrder, cellStore, logGrid } = makeCreateEnv();
+
+    const male = create(ss, { name: 'Дмитрий К', gender: 'male', date: '2026-12-29', promoteToToday: true }, 'Europe/Minsk');
+    assert.equal(male.ok, true);
+    assert.equal(male.templateName, '_Шаблон (Парни)');
+    assert.equal(male.client.displayName, 'Дмитрий К');
+    assert.equal(cellStore.get('Дмитрий К!1:1'), 'Дмитрий К');
+    assert.equal(cellStore.get('Дмитрий К!1:4'), false);
+    assert.equal(male.moved, true);
+    assert.equal(male.movedToPos, 4); // 3 + 1 (Артур)
+    assert.equal(sheetOrder[3], 'Дмитрий К');
+    assert.deepEqual(logGrid[1], ['Вне', 'Дмитрий К', 'Дмитрий К']);
+
+    const female = create(ss, { name: 'Олеся Н', gender: 'female', date: '2026-12-29', promoteToToday: false }, 'Europe/Minsk');
+    assert.equal(female.ok, true);
+    assert.equal(female.templateName, '_Шаблон (Девушки)');
+    assert.equal(female.moved, false);
+
+    assert.throws(() => create(ss, { name: 'дмитрий к', gender: 'male', date: '2026-12-29' }, 'Europe/Minsk'), /уже существует/);
+    assert.throws(() => create(ss, { name: '', gender: 'male', date: '2026-12-29' }, 'Europe/Minsk'), /Введите имя/);
+    assert.throws(() => create(ss, { name: 'Дима/2', gender: 'male', date: '2026-12-29' }, 'Europe/Minsk'), /недопустимые символы/);
+  });
+
+  it('creates male and female template clients in MockStore and rejects duplicates', async () => {
+    const store = createMockStore('2026-12-29');
+    const male = await store.createClient({ name: 'Игорь Т', gender: 'male', date: '2026-12-29', promoteToToday: true });
+    assert.equal(male.ok, true);
+    assert.equal(male.templateName, '_Шаблон (Парни)');
+    assert.equal(male.client.days.length, 3);
+    assert.equal(male.moved, true);
+    assert.ok(male.allClients.includes('Игорь Т'));
+
+    const female = await store.createClient({ name: 'Ника С', gender: 'female', date: '2026-12-29', promoteToToday: false });
+    assert.equal(female.ok, true);
+    assert.equal(female.templateName, '_Шаблон (Девушки)');
+    assert.equal(female.client.days.length, 3);
+    assert.equal(female.moved, false);
+    assert.ok(female.client.days[0].rows.some((r) => r.name === 'Румынская тяга'));
+
+    await assert.rejects(() => store.createClient({ name: 'игорь т', gender: 'male' }), /уже существует/);
+  });
+});

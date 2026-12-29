@@ -209,6 +209,60 @@ function promoteClientToToday_(ss, sheetName, tz) {
   return { moved: moved, position: desiredPos };
 }
 
+function createClientFromTemplate_(ss, payload, tz) {
+  const cleanName = String(payload && payload.name || "").trim();
+  if (!cleanName) {
+    throw new Error("Введите имя нового клиента.");
+  }
+  if (cleanName.length > 80 || /[\[\]\*\?\/\\:]/.test(cleanName)) {
+    throw new Error("Имя содержит недопустимые символы ([ ] * ? / \\ :) или слишком длинное.");
+  }
+  if (SKIP_SHEETS.has(cleanName)) {
+    throw new Error("Это имя зарезервировано системой.");
+  }
+
+  const lowerName = cleanName.toLowerCase();
+  const exists = ss.getSheets().some(s => String(s.getName() || "").trim().toLowerCase() === lowerName);
+  if (exists) {
+    throw new Error("Клиент «" + cleanName + "» уже существует в таблице.");
+  }
+
+  const gender = payload && payload.gender === "female" ? "female" : "male";
+  const templateName = gender === "female" ? "_Шаблон (Девушки)" : "_Шаблон (Парни)";
+  const tpl = ss.getSheetByName(templateName);
+  if (!tpl) {
+    throw new Error("Лист шаблона «" + templateName + "» не найден.");
+  }
+
+  const newSh = tpl.copyTo(ss);
+  newSh.setName(cleanName);
+  newSh.getRange("A1").setValue(cleanName);
+  newSh.getRange("D1").setValue(false);
+
+  const dateIso = resolveDateIso_(payload && payload.date, tz);
+  const targetDate = Utilities.parseDate(dateIso + " 12:00:00", tz, "yyyy-MM-dd HH:mm:ss");
+  const monday = getMondayDate_(targetDate, tz);
+  newSh.getRange(1, 6).setValue(monday).setNumberFormat("dd.MM.yy").setFontSize(8).setFontColor("#475569");
+
+  const todayIso = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  let promoteResult = { moved: false, position: null };
+  if (payload && payload.promoteToToday === true && dateIso === todayIso) {
+    promoteResult = promoteClientToToday_(ss, cleanName, tz);
+  }
+
+  const client = readClientSheet_(ss, cleanName, dateIso);
+  const allClients = getClientSheetNames_(ss);
+
+  return {
+    ok: true,
+    client: client,
+    allClients: allClients,
+    templateName: templateName,
+    moved: Boolean(promoteResult.moved),
+    movedToPos: promoteResult.position
+  };
+}
+
 // ============================================================
 // 2. Чекбоксы D1 («+МЦ») и D на строках «День ...»
 // ============================================================
@@ -428,6 +482,19 @@ function doPost(e) {
         moved: Boolean(promoteResult.moved),
         movedToPos: promoteResult.position
       });
+    }
+
+    if (action === "createClient") {
+      const lock = LockService.getDocumentLock();
+      if (!lock.tryLock(10000)) {
+        return jsonOut_({ ok: false, error: "LOCK_TIMEOUT", message: "Таблица занята другим обновлением. Повторите через пару секунд." });
+      }
+      try {
+        const res = createClientFromTemplate_(ss, body, tz);
+        return jsonOut_(res);
+      } finally {
+        lock.releaseLock();
+      }
     }
 
     if (action === "saveWorkout") {

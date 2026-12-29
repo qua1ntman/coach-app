@@ -87,6 +87,12 @@ export class AppState {
     });
   }
 
+  setAllClients(list) {
+    if (Array.isArray(list)) {
+      this.allClients = [...list];
+    }
+  }
+
   addExtraClient(client) {
     if (!client || !client.sheetName) return -1;
     this.clientsMap.set(client.sheetName, client);

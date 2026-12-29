@@ -1563,6 +1563,101 @@ button {
   flex-shrink: 0;
 }
 
+.new-client-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(20, 184, 166, 0.48);
+  color: #5eead4;
+  font-size: 14.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+  transition: transform 0.1s ease, background 0.14s ease;
+}
+
+.new-client-trigger:active {
+  transform: scale(0.98);
+  background: rgba(20, 184, 166, 0.22);
+}
+
+.new-client-trigger-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  opacity: 0.85;
+}
+
+.gender-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.gender-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border-strong);
+  text-align: left;
+  transition: all 0.14s ease;
+}
+
+.gender-card:active {
+  transform: scale(0.97);
+}
+
+.gender-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.gender-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.gender-card.gender-male.active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.16);
+}
+
+.gender-card.gender-male.active .gender-title {
+  color: #7dd3fc;
+}
+
+.gender-card.gender-female.active {
+  background: rgba(244, 114, 182, 0.14);
+  border-color: #f472b6;
+  box-shadow: 0 0 14px rgba(244, 114, 182, 0.16);
+}
+
+.gender-card.gender-female.active .gender-title {
+  color: #f9a8d4;
+}
+
+.empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .sheet-list {
   display: flex;
   flex-direction: column;

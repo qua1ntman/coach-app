@@ -30,12 +30,17 @@ export class WorkoutView {
         <div class="empty-state">
           <div class="empty-ico">🗓</div>
           <p class="empty-title">На этот день клиентов нет</p>
-          <p class="empty-desc">Переключите дату или откройте любого клиента из базы кнопкой «＋».</p>
-          <button id="empty-add-client" class="btn btn-primary" type="button">＋ Открыть клиента</button>
+          <p class="empty-desc">Переключите дату, откройте клиента из базы или создайте нового по шаблону.</p>
+          <div class="empty-actions">
+            <button id="empty-add-client" class="btn btn-primary" type="button">＋ Открыть клиента</button>
+            <button id="empty-new-client" class="btn btn-secondary" type="button">＋ Новый клиент</button>
+          </div>
         </div>
       `;
       const btn = this.rootEl.querySelector('#empty-add-client');
       if (btn) btn.addEventListener('click', () => document.getElementById('btn-add-client')?.click());
+      const newBtn = this.rootEl.querySelector('#empty-new-client');
+      if (newBtn) newBtn.addEventListener('click', () => document.getElementById('btn-open-new-client')?.click());
       return;
     }
 

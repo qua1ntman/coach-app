@@ -29,6 +29,8 @@ let picker;
 let workoutView;
 let addExContext = null;
 let selectedNewColor = 'mint';
+let selectedNewClientGender = 'male';
+let isCreatingClient = false;
 let isSaving = false;
 
 // ============================================================
@@ -444,12 +446,39 @@ function openAddClientModal() {
   setTimeout(() => $('client-search-input').focus(), 100);
 }
 
+function openNewClientModal(prefillName = '') {
+  closeModal('modal-clients');
+  $('new-client-name').value = String(prefillName || '').trim();
+  $('new-client-error').hidden = true;
+  selectedNewClientGender = 'male';
+  document.querySelectorAll('#new-client-gender-grid .gender-card').forEach((card) => {
+    const active = card.dataset.gender === 'male';
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+  openModal('modal-new-client');
+  setTimeout(() => $('new-client-name').focus(), 100);
+}
+
 function renderAllClientsList(query) {
-  const q = String(query || '').trim().toLowerCase();
+  const rawQuery = String(query || '').trim();
+  const q = rawQuery.toLowerCase();
   const list = state.allClients.filter((name) => !q || name.toLowerCase().includes(q));
   const container = $('all-clients-list');
   if (!list.length) {
-    container.innerHTML = `<div class="empty-desc" style="text-align:center;padding:16px">Ничего не найдено</div>`;
+    container.innerHTML = rawQuery
+      ? `
+        <div class="empty-desc" style="text-align:center;padding:12px 8px">
+          <div>Клиент «${escapeHtml(rawQuery)}» не найден</div>
+          <button id="btn-create-from-search" class="btn btn-primary btn-sm" type="button" style="margin-top:10px">
+            Создать «${escapeHtml(rawQuery)}» по шаблону
+          </button>
+        </div>
+      `
+      : `<div class="empty-desc" style="text-align:center;padding:16px">Ничего не найдено</div>`;
+    container.querySelector('#btn-create-from-search')?.addEventListener('click', () => {
+      openNewClientModal(rawQuery);
+    });
     return;
   }
   container.innerHTML = list
@@ -666,8 +695,69 @@ function wireUiEvents() {
     });
   });
 
-  // Поиск клиента
+  // Поиск клиента и создание нового по шаблону
   $('client-search-input').addEventListener('input', (e) => renderAllClientsList(e.target.value));
+  $('btn-open-new-client').addEventListener('click', () => {
+    const q = $('client-search-input').value.trim();
+    openNewClientModal(q);
+  });
+
+  document.querySelectorAll('#new-client-gender-grid .gender-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      selectedNewClientGender = card.dataset.gender === 'female' ? 'female' : 'male';
+      document.querySelectorAll('#new-client-gender-grid .gender-card').forEach((c) => {
+        const active = c === card;
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    });
+  });
+
+  $('btn-confirm-create-client').addEventListener('click', async () => {
+    if (isCreatingClient) return;
+    const name = $('new-client-name').value.trim();
+    const errEl = $('new-client-error');
+    errEl.hidden = true;
+    if (!name) {
+      errEl.textContent = 'Введите имя нового клиента.';
+      errEl.hidden = false;
+      $('new-client-name').focus();
+      return;
+    }
+
+    const btn = $('btn-confirm-create-client');
+    isCreatingClient = true;
+    btn.disabled = true;
+    btn.textContent = 'Создаю…';
+
+    try {
+      const isToday = state.dateIso === toIsoDate(new Date());
+      const res = await api.createClient({
+        name,
+        gender: selectedNewClientGender,
+        date: state.dateIso,
+        promoteToToday: isToday
+      });
+      if (res.allClients) state.setAllClients(res.allClients);
+      const idx = state.addExtraClient(res.client);
+      state.activeSlotIndex = idx;
+      closeModal('modal-new-client');
+      picker.render(state.getWheelItems(), idx, { animate: true });
+      renderActiveWorkout();
+      if (res.moved && res.movedToPos) {
+        showToast(`Создан клиент: ${res.client.displayName} (лист на #${res.movedToPos})`, 'ok');
+      } else {
+        showToast(`Создан клиент: ${res.client.displayName}`, 'ok');
+      }
+    } catch (err) {
+      errEl.textContent = err?.message || 'Не удалось создать клиента.';
+      errEl.hidden = false;
+    } finally {
+      isCreatingClient = false;
+      btn.disabled = false;
+      btn.textContent = 'Создать карточку';
+    }
+  });
 
   // Новое упражнение
   $('new-ex-name').addEventListener('input', (e) => renderExSuggestions(e.target.value));
