@@ -646,10 +646,19 @@ export function createMockStore(initialDateIso = toIsoDate(new Date())) {
       };
     },
 
-    async getClient(sheetName, dateIso = todayIso) {
+    async getClient(sheetName, dateIso = todayIso, options = {}) {
       const cl = clients[sheetName];
       if (!cl) throw new Error(`Лист «${sheetName}» не найден.`);
-      return { ok: true, client: enrichClient(cl, dateIso) };
+      const shouldPromote = Boolean(options && options.promoteToToday) && dateIso === todayIso;
+      const scheduledNames = [];
+      getScheduleEventsForDate(dateIso).forEach((ev) => {
+        ev.matchedSheets.forEach((m) => {
+          if (!scheduledNames.includes(m)) scheduledNames.push(m);
+        });
+      });
+      const moved = shouldPromote && !scheduledNames.includes(sheetName);
+      const movedToPos = moved ? 3 + scheduledNames.length : null;
+      return { ok: true, client: enrichClient(cl, dateIso), moved, movedToPos };
     },
 
     async saveWorkout(payload) {

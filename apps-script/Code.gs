@@ -100,6 +100,115 @@ function sortTodayClientsFromCalendar() {
   });
 }
 
+function promoteClientToToday_(ss, sheetName, tz) {
+  if (!sheetName || SKIP_SHEETS.has(sheetName)) {
+    return { moved: false, position: null };
+  }
+  const sh = ss.getSheetByName(sheetName);
+  if (!sh) {
+    return { moved: false, position: null };
+  }
+
+  const cfg = ss.getSheetByName("📅 Календарь");
+  const targetPos = cfg ? Math.max(1, Number(cfg.getRange("B3").getValue()) || 3) : 3;
+  const calName = cfg ? String(cfg.getRange("B2").getValue() || "").trim() : "";
+  const filterColor = cfg ? String(cfg.getRange("B4").getValue() || "2").trim() : "2";
+
+  const now = new Date();
+  const dateIso = Utilities.formatDate(now, tz, "yyyy-MM-dd");
+  const todayDdMm = Utilities.formatDate(now, tz, "dd.MM");
+  const todayOrder = [];
+
+  try {
+    const cal = calName ? CalendarApp.getCalendarsByName(calName)[0] : CalendarApp.getDefaultCalendar();
+    if (cal) {
+      const scheduled = fetchScheduledEvents_(ss, dateIso, cal, filterColor);
+      scheduled.forEach(item => {
+        item.matchedSheets.forEach(m => {
+          if (!todayOrder.includes(m)) todayOrder.push(m);
+        });
+      });
+    }
+  } catch (err) {
+    // Если календарь временно недоступен, продолжаем опираясь на журнал в «📅 Календарь»
+  }
+
+  const totalSheets = ss.getNumSheets();
+  const idxInCalendar = todayOrder.indexOf(sheetName);
+  if (idxInCalendar !== -1) {
+    const expectedPos = Math.min(totalSheets, targetPos + idxInCalendar);
+    if (sh.getIndex() > targetPos + todayOrder.length) {
+      ss.setActiveSheet(sh);
+      ss.moveActiveSheet(expectedPos);
+      return { moved: true, position: expectedPos };
+    }
+    return { moved: false, position: sh.getIndex() };
+  }
+
+  let logVals = [];
+  let statusText = "";
+  let statusIsToday = false;
+  if (cfg) {
+    statusText = String(cfg.getRange("B5").getValue() || "");
+    statusIsToday = statusText.indexOf(todayDdMm) !== -1;
+    logVals = cfg.getRange("A8:C22").getValues();
+  }
+
+  const extraTodayNames = [];
+  if (statusIsToday) {
+    for (let i = 0; i < logVals.length; i++) {
+      const colA = String(logVals[i][0] || "").trim();
+      const colC = String(logVals[i][2] || "").trim();
+      if (colA === "Вне" && colC) {
+        colC.split(",").map(s => s.trim()).filter(Boolean).forEach(n => {
+          if (!extraTodayNames.includes(n) && !todayOrder.includes(n)) {
+            extraTodayNames.push(n);
+          }
+        });
+      }
+    }
+  }
+
+  const existingExtraIdx = extraTodayNames.indexOf(sheetName);
+  const slotOffset = existingExtraIdx !== -1 ? existingExtraIdx : extraTodayNames.length;
+  const desiredPos = Math.min(totalSheets, targetPos + todayOrder.length + slotOffset);
+
+  let moved = false;
+  if (sh.getIndex() !== desiredPos) {
+    ss.setActiveSheet(sh);
+    ss.moveActiveSheet(desiredPos);
+    moved = true;
+  }
+
+  if (cfg && existingExtraIdx === -1) {
+    // Ищем первую пустую строку в A8:C22, не дублируя существующую запись для этого клиента
+    const alreadyInLog = logVals.some(r => String(r[0] || "").trim() === "Вне" && String(r[2] || "").trim() === sheetName);
+    if (!alreadyInLog) {
+      let writeRow = -1;
+      for (let i = 0; i < logVals.length; i++) {
+        const empty = String(logVals[i][0] || "").trim() === "" &&
+          String(logVals[i][1] || "").trim() === "" &&
+          String(logVals[i][2] || "").trim() === "";
+        if (empty) {
+          writeRow = 8 + i;
+          break;
+        }
+      }
+      if (writeRow !== -1) {
+        cfg.getRange(writeRow, 1, 1, 3).setValues([["Вне", sheetName, sheetName]]);
+      }
+    }
+    if (statusIsToday) {
+      const newCount = todayOrder.length + extraTodayNames.length + 1;
+      if (/\(клиентов:\s*\d+\)/i.test(statusText)) {
+        cfg.getRange("B5").setValue(statusText.replace(/\(клиентов:\s*\d+\)/i, "(клиентов: " + newCount + ")"));
+      }
+    }
+  }
+
+  return { moved: moved, position: desiredPos };
+}
+
 // ============================================================
 // 2. Чекбоксы D1 («+МЦ») и D на строках «День ...»
 // ============================================================
@@ -300,8 +409,25 @@ function doPost(e) {
         return jsonOut_({ ok: false, error: "MISSING_SHEET", message: "Не указан лист клиента." });
       }
       const dateIso = resolveDateIso_(body.date, tz);
+      const todayIso = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+      let promoteResult = { moved: false, position: null };
+      if (body.promoteToToday === true && dateIso === todayIso) {
+        const lock = LockService.getDocumentLock();
+        if (lock.tryLock(5000)) {
+          try {
+            promoteResult = promoteClientToToday_(ss, sheetName, tz);
+          } finally {
+            lock.releaseLock();
+          }
+        }
+      }
       const client = readClientSheet_(ss, sheetName, dateIso);
-      return jsonOut_({ ok: true, client: client });
+      return jsonOut_({
+        ok: true,
+        client: client,
+        moved: Boolean(promoteResult.moved),
+        movedToPos: promoteResult.position
+      });
     }
 
     if (action === "saveWorkout") {

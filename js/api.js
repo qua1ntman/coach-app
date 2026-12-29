@@ -85,11 +85,12 @@ export class CoachApi {
     return this._callRemote('getDayData', { date: dateIso });
   }
 
-  async getClient(sheetName, dateIso) {
+  async getClient(sheetName, dateIso, options = {}) {
+    const promoteToToday = Boolean(options && options.promoteToToday);
     if (this.isDemo()) {
-      return this._ensureMock().getClient(sheetName, dateIso);
+      return this._ensureMock().getClient(sheetName, dateIso, { promoteToToday });
     }
-    return this._callRemote('getClient', { sheetName, date: dateIso });
+    return this._callRemote('getClient', { sheetName, date: dateIso, promoteToToday });
   }
 
   async saveWorkout(payload) {

@@ -472,11 +472,17 @@ function renderAllClientsList(query) {
       }
       try {
         showToast(`Загружаю ${sheetName}…`, 'info', 1400);
-        const res = await api.getClient(sheetName, state.dateIso);
+        const isToday = state.dateIso === toIsoDate(new Date());
+        const res = await api.getClient(sheetName, state.dateIso, { promoteToToday: isToday });
         const idx = state.addExtraClient(res.client);
         state.activeSlotIndex = idx;
         picker.render(state.getWheelItems(), idx, { animate: true });
         renderActiveWorkout();
+        if (res?.moved && res?.movedToPos) {
+          showToast(`Добавлен: ${sheetName} (лист на #${res.movedToPos})`, 'ok');
+        } else {
+          showToast(`Добавлен: ${sheetName}`, 'ok');
+        }
       } catch (err) {
         showToast(err?.message || 'Не удалось открыть клиента', 'err');
       }

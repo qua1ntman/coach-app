@@ -397,3 +397,147 @@ describe('Regression: unfilled day in current MC submits all prefilled rows', ()
     }
   });
 });
+
+describe('Regression: promoteClientToToday_ sheet tab ordering', () => {
+  function makeMockEnv() {
+    const logGrid = Array.from({ length: 15 }, () => ['', '', '']);
+    logGrid[0] = ['10:00', 'Артур', 'Артур'];
+    logGrid[1] = ['14:00', 'Каролина', 'Каролина'];
+
+    const cfgValues = {
+      B2: '',
+      B3: 3,
+      B4: '2',
+      B5: 'Обновлено: 29.12 05:30 (клиентов: 2)'
+    };
+
+    const sheetOrder = [
+      '📊 Прогресс',
+      '📈 Сводка',
+      'Артур',
+      'Каролина',
+      ...Array.from({ length: 14 }, (_, i) => `Клиент ${i + 1}`),
+      'Вадим',
+      'Мария'
+    ];
+
+    let activeSheetName = sheetOrder[0];
+
+    function makeSheet(name) {
+      return {
+        getName: () => name,
+        getIndex: () => sheetOrder.indexOf(name) + 1,
+        getRange: (a1OrRow, col, numRows, numCols) => {
+          if (name === '📅 Календарь' && typeof a1OrRow === 'string') {
+            if (a1OrRow === 'A8:C22') {
+              return { getValues: () => logGrid.map((r) => [...r]) };
+            }
+            if (a1OrRow === 'D2:E100') {
+              return { getValues: () => [] };
+            }
+            return {
+              getValue: () => cfgValues[a1OrRow] ?? '',
+              setValue: (v) => { cfgValues[a1OrRow] = v; }
+            };
+          }
+          if (name === '📅 Календарь' && typeof a1OrRow === 'number') {
+            return {
+              setValues: (rows) => {
+                for (let r = 0; r < numRows; r++) {
+                  for (let c = 0; c < numCols; c++) {
+                    logGrid[a1OrRow - 8 + r][col - 1 + c] = rows[r][c];
+                  }
+                }
+              }
+            };
+          }
+          return { getValue: () => '', getValues: () => [], setValue: () => {}, setValues: () => {} };
+        }
+      };
+    }
+
+    const calSheet = makeSheet('📅 Календарь');
+    const sheetsByName = new Map();
+    sheetOrder.forEach((n) => sheetsByName.set(n, makeSheet(n)));
+    sheetsByName.set('📅 Календарь', calSheet);
+
+    const ss = {
+      getSpreadsheetTimeZone: () => 'Europe/Minsk',
+      getNumSheets: () => sheetOrder.length,
+      getSheets: () => sheetOrder.map((n) => sheetsByName.get(n)),
+      getSheetByName: (n) => sheetsByName.get(n) || null,
+      setActiveSheet: (sh) => { activeSheetName = sh.getName(); },
+      moveActiveSheet: (pos) => {
+        const curIdx = sheetOrder.indexOf(activeSheetName);
+        if (curIdx === -1) return;
+        sheetOrder.splice(curIdx, 1);
+        sheetOrder.splice(Math.max(0, Math.min(pos - 1, sheetOrder.length)), 0, activeSheetName);
+      }
+    };
+
+    const events = [
+      { getId: () => 'e1', getTitle: () => 'Артур', getColor: () => '2', getStartTime: () => new Date('2026-12-29T07:00:00Z'), getEndTime: () => new Date('2026-12-29T08:00:00Z') },
+      { getId: () => 'e2', getTitle: () => 'Каролина', getColor: () => '2', getStartTime: () => new Date('2026-12-29T11:00:00Z'), getEndTime: () => new Date('2026-12-29T12:00:00Z') }
+    ];
+
+    const CalendarApp = {
+      getDefaultCalendar: () => ({ getEvents: () => events }),
+      getCalendarsByName: () => []
+    };
+
+    const Utilities = {
+      formatDate: (d, _tz, fmt) => {
+        if (fmt === 'yyyy-MM-dd') return '2026-12-29';
+        if (fmt === 'dd.MM') return '29.12';
+        if (fmt === 'u') return '2'; // вторник
+        if (fmt === 'HH:mm') return '10:00';
+        if (fmt === 'H') return '10';
+        if (fmt === 'm') return '0';
+        return '';
+      },
+      parseDate: (s) => new Date(s.replace(' ', 'T') + 'Z')
+    };
+
+    const code = fs.readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+    const ctx = vm.createContext({ Set, RegExp, Math, Date, Number, String, Boolean, Array, Object, CalendarApp, Utilities });
+    vm.runInContext(code, ctx);
+    return { promote: ctx.promoteClientToToday_, ss, sheetOrder, logGrid, cfgValues };
+  }
+
+  it('moves extra clients sequentially right after today calendar clients and logs them', () => {
+    const { promote, ss, sheetOrder, logGrid, cfgValues } = makeMockEnv();
+
+    // 1. Мария (была на позиции 20) -> позиция 5 (3 + 2)
+    const r1 = promote(ss, 'Мария', 'Europe/Minsk');
+    assert.deepEqual({ moved: r1.moved, position: r1.position }, { moved: true, position: 5 });
+    assert.equal(sheetOrder[4], 'Мария');
+    assert.deepEqual(logGrid[2], ['Вне', 'Мария', 'Мария']);
+    assert.equal(cfgValues.B5, 'Обновлено: 29.12 05:30 (клиентов: 3)');
+
+    // 2. Вадим -> позиция 6 (3 + 2 + 1), не ломая Артур, Каролина, Мария
+    const r2 = promote(ss, 'Вадим', 'Europe/Minsk');
+    assert.deepEqual({ moved: r2.moved, position: r2.position }, { moved: true, position: 6 });
+    assert.deepEqual(sheetOrder.slice(2, 6), ['Артур', 'Каролина', 'Мария', 'Вадим']);
+    assert.deepEqual(logGrid[3], ['Вне', 'Вадим', 'Вадим']);
+    assert.equal(cfgValues.B5, 'Обновлено: 29.12 05:30 (клиентов: 4)');
+
+    // 3. Служебный лист игнорируется
+    const rSys = promote(ss, '📊 Прогресс', 'Europe/Minsk');
+    assert.deepEqual({ moved: rSys.moved, position: rSys.position }, { moved: false, position: null });
+  });
+
+  it('simulates tab promotion in MockStore only for today when promoteToToday is true', async () => {
+    const store = createMockStore('2026-12-29');
+    const promoted = await store.getClient('Мария', '2026-12-29', { promoteToToday: true });
+    assert.equal(promoted.moved, true);
+    assert.equal(typeof promoted.movedToPos, 'number');
+
+    const notPromoted = await store.getClient('Мария', '2026-12-29', { promoteToToday: false });
+    assert.equal(notPromoted.moved, false);
+    assert.equal(notPromoted.movedToPos, null);
+
+    const otherDay = await store.getClient('Мария', '2026-12-30', { promoteToToday: true });
+    assert.equal(otherDay.moved, false);
+    assert.equal(otherDay.movedToPos, null);
+  });
+});
